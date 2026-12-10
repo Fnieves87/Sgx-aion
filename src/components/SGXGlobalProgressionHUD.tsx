@@ -298,7 +298,7 @@ export const SGXGlobalProgressionHUD: React.FC<SGXGlobalProgressionHUDProps> = (
             title="Viaje Rápido entre Zonas"
           >
             <Zap className="w-3.5 h-3.5 text-[#FDCC0D] shrink-0" />
-            <span className="hidden sm:inline sgx-landscape-hide-label">Viaje Rápido</span>
+            <span className="hidden sm:inline">Viaje Rápido</span>
           </button>
         )}
 
