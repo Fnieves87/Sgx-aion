@@ -12,6 +12,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { createThreeStage } from '../services/three-stage';
+import { createStarfieldFromGlb } from '../services/space-glb-cache';
 import { soundEngine } from '../services/sound-effects';
 import { createCosmicDragon, DragonInstance } from './CosmicDragonModel';
 import { WebGLContextLostOverlay } from './WebGLContextLostOverlay';
@@ -80,9 +81,8 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
     frontLight.position.set(25, 45, 70);
     scene.add(frontLight);
 
-    // Crimson Void Starfield
+    // Crimson Void Starfield (Star.glb InstancedMesh)
     const starCount = 3000;
-    const starGeo = new THREE.BufferGeometry();
     const starPos = new Float32Array(starCount * 3);
     const starCols = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
@@ -103,16 +103,14 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
         starCols[i * 3 + 2] = 0.7;
       }
     }
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    starGeo.setAttribute('color', new THREE.BufferAttribute(starCols, 3));
-    const starMat = new THREE.PointsMaterial({
-      size: 1.5,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.85
+    const starField = createStarfieldFromGlb({
+      scene,
+      positions: starPos,
+      colors: starCols,
+      baseScale: 1.6,
+      opacity: 0.9,
+      fog: false
     });
-    const starField = new THREE.Points(starGeo, starMat);
-    scene.add(starField);
 
     // =====================================================
     // COMPOSITE FINAL BOSS: LIVING DARKNESS COSMIC ENTITY
@@ -480,7 +478,7 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
       const delta = Math.min(Math.max(timer.getDelta(), 0), 0.1);
       const time = timer.getElapsed();
 
-      starField.rotation.y += 0.018 * delta;
+      starField.group.rotation.y += 0.018 * delta;
 
       const vInput = virtualInputRef.current;
 
@@ -785,8 +783,7 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
       dragonLaserMat.dispose();
       bossBoltGeo.dispose();
       bossBoltMat.dispose();
-      starGeo.dispose();
-      starMat.dispose();
+      starField.dispose();
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;

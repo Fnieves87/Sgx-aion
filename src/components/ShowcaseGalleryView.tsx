@@ -15,6 +15,7 @@ import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { createThreeStage } from '../services/three-stage';
+import { createStarfieldFromGlb } from '../services/space-glb-cache';
 import { soundEngine } from '../services/sound-effects';
 import { storageManager } from '../services/storage-manager';
 import { createConfiguredGlbLoader } from '../services/dragon-model-store';
@@ -159,9 +160,8 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
     const hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x0b1528, 0.75);
     scene.add(hemiLight);
 
-    // Deep Space Starfield
+    // Deep Space Starfield (Star.glb InstancedMesh)
     const starCount = 3600;
-    const starGeo = new THREE.BufferGeometry();
     const starPos = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
       const r = 240 + Math.random() * 680;
@@ -171,15 +171,14 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
       starPos[i * 3 + 1] = r * Math.sin(ph) * Math.sin(th);
       starPos[i * 3 + 2] = r * Math.cos(ph);
     }
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    const starMat = new THREE.PointsMaterial({
-      color: 0x7dd3fc,
-      size: 1.8,
-      transparent: true,
-      opacity: 0.85
+    const starField = createStarfieldFromGlb({
+      scene,
+      positions: starPos,
+      baseScale: 1.9,
+      tintHex: 0x7dd3fc,
+      opacity: 0.9,
+      fog: false
     });
-    const starField = new THREE.Points(starGeo, starMat);
-    scene.add(starField);
 
     // -------------------------------------------------------------
     // 2. MONUMENTAL PLANET (3x Scale: radius = 78)
@@ -917,7 +916,7 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
       const delta = Math.min(Math.max(timer.getDelta(), 0), 0.1);
       const time = timer.getElapsed();
 
-      starField.rotation.y += 0.011 * delta;
+      starField.group.rotation.y += 0.011 * delta;
       planetRing.rotation.z += 0.036 * delta;
 
       for (let i = 0; i < mixers.length; i++) {
@@ -1228,6 +1227,7 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
       pRingTorusGeo.dispose();
       pRingHaloGeo.dispose();
       pRingBeaconGeo.dispose();
+      starField.dispose();
       disposeObjectResources(scene);
 
       disposeStage();

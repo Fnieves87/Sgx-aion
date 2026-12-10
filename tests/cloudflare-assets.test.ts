@@ -3,12 +3,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCloudflareAssetUrl,
+  CLOUDFLARE_ASTEROID_MODEL,
   CLOUDFLARE_AUDIO_TRACKS,
   CLOUDFLARE_DRAGON_MODEL,
   CLOUDFLARE_R2_BASE_URL,
   CLOUDFLARE_SHOWCASE_MODELS,
   CLOUDFLARE_SLEEPER_DRAGON_MODEL,
   CLOUDFLARE_SPARK_GAMES,
+  CLOUDFLARE_STAR_MODEL,
   extractNormalizedAssetFileName,
   isBackgroundMusicTrack
 } from '../src/config/cloudflare-assets';
@@ -43,6 +45,16 @@ test('catálogo de Cloudflare R2 conserva nombres exactos de dragón, Showcase, 
   assert.equal(
     CLOUDFLARE_SLEEPER_DRAGON_MODEL.url,
     'https://pub-da04dd1c55d548b2a0f7a72d93a1c580.r2.dev/Sleeper.glb'
+  );
+  assert.equal(CLOUDFLARE_ASTEROID_MODEL.fileName, 'Asteroid.glb');
+  assert.equal(
+    CLOUDFLARE_ASTEROID_MODEL.url,
+    'https://pub-da04dd1c55d548b2a0f7a72d93a1c580.r2.dev/Asteroid.glb'
+  );
+  assert.equal(CLOUDFLARE_STAR_MODEL.fileName, 'Star.glb');
+  assert.equal(
+    CLOUDFLARE_STAR_MODEL.url,
+    'https://pub-da04dd1c55d548b2a0f7a72d93a1c580.r2.dev/Star.glb'
   );
 
   assert.deepEqual(

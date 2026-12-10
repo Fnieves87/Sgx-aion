@@ -73,6 +73,22 @@ export const CLOUDFLARE_SLEEPER_DRAGON_MODEL = {
 } as const;
 
 /**
+ * Asteroid 3D Model (.GLB) for Dragon Flight corridor
+ */
+export const CLOUDFLARE_ASTEROID_MODEL = {
+  fileName: 'Asteroid.glb',
+  url: buildCloudflareAssetUrl('Asteroid.glb')
+} as const;
+
+/**
+ * 3D Star Model (.GLB) instanced across all starfields
+ */
+export const CLOUDFLARE_STAR_MODEL = {
+  fileName: 'Star.glb',
+  url: buildCloudflareAssetUrl('Star.glb')
+} as const;
+
+/**
  * Looping Zone Music Tracks served from Cloudflare R2 (exact case-sensitive filenames)
  */
 export const CLOUDFLARE_AUDIO_TRACKS = {

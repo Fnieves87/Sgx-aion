@@ -10,6 +10,7 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import * as THREE from 'three';
 import { createThreeStage } from '../services/three-stage';
+import { createStarfieldFromGlb } from '../services/space-glb-cache';
 import { soundEngine } from '../services/sound-effects';
 import { createCosmicDragon, DragonInstance } from './CosmicDragonModel';
 import { RingBurstPool } from '../services/ring-burst-pool';
@@ -79,9 +80,8 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
     sunLight.position.set(60, 90, 40);
     scene.add(sunLight);
 
-    // Golden cosmic starfield
+    // Golden cosmic starfield (Star.glb InstancedMesh)
     const starCount = 3200;
-    const starGeo = new THREE.BufferGeometry();
     const starPos = new Float32Array(starCount * 3);
     const starCols = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
@@ -103,16 +103,14 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
         starCols[i * 3 + 2] = 1.0;
       }
     }
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    starGeo.setAttribute('color', new THREE.BufferAttribute(starCols, 3));
-    const starMat = new THREE.PointsMaterial({
-      size: 1.4,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.9
+    const starField = createStarfieldFromGlb({
+      scene,
+      positions: starPos,
+      colors: starCols,
+      baseScale: 1.55,
+      opacity: 0.92,
+      fog: false
     });
-    const starField = new THREE.Points(starGeo, starMat);
-    scene.add(starField);
 
     // Golden Solar Core Landmark at Center of Arena
     const arenaCoreGeo = new THREE.OctahedronGeometry(6.5, 1);
@@ -299,7 +297,7 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
       const delta = Math.min(Math.max(timer.getDelta(), 0), 0.1);
       const time = timer.getElapsed();
 
-      starField.rotation.y += 0.015 * delta;
+      starField.group.rotation.y += 0.015 * delta;
       arenaCore.rotation.y += 0.45 * delta;
       arenaCore.rotation.x += 0.25 * delta;
 
@@ -424,8 +422,7 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
       ringHaloGeo.dispose();
       arenaCoreGeo.dispose();
       arenaCoreMat.dispose();
-      starGeo.dispose();
-      starMat.dispose();
+      starField.dispose();
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;

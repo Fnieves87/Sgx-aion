@@ -177,3 +177,193 @@
     display: none;
   }
 }
+
+/* Mobile & Tablet Landscape Bio & Top HUD Clearance */
+.sgx-bio-root {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+@media (min-height: 620px) and (min-width: 640px) {
+  .sgx-bio-root {
+    overflow: hidden;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .sgx-global-hud-bar {
+    top: 5px !important;
+    gap: 4px !important;
+  }
+
+  .sgx-global-hud-bar .sgx-hud-btn {
+    min-height: 26px;
+    padding: 2px 7px;
+    font-size: 10px;
+  }
+
+  .sgx-landscape-hide-label {
+    display: none !important;
+  }
+
+  .sgx-landscape-only {
+    display: inline !important;
+  }
+
+  .sgx-bio-root {
+    overflow: hidden !important;
+    padding: 2.3rem 0.7rem 0.4rem !important;
+    justify-content: center;
+  }
+
+  .sgx-bio-topbar {
+    position: fixed !important;
+    top: 5px !important;
+    left: 0.6rem !important;
+    right: 0.6rem !important;
+    max-width: none !important;
+    width: auto !important;
+    margin: 0 !important;
+    padding-bottom: 0 !important;
+    border-bottom: none !important;
+    pointer-events: none;
+    z-index: 41;
+  }
+
+  .sgx-bio-topbar button,
+  .sgx-bio-topbar .sgx-bio-status-pill {
+    pointer-events: auto;
+  }
+
+  .sgx-bio-topbar .sgx-hud-btn {
+    min-height: 26px;
+    padding: 2px 8px;
+    font-size: 10px;
+  }
+
+  .sgx-bio-status-pill {
+    font-size: 9.5px !important;
+    padding: 3px 8px;
+    border-radius: 0.5rem;
+    background: rgba(5, 8, 15, 0.9);
+    border: 1px solid rgba(50, 82, 123, 0.55);
+  }
+
+  .sgx-bio-grid {
+    display: grid !important;
+    grid-template-columns: 1.38fr 1fr;
+    align-items: stretch;
+    gap: 0.55rem !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    margin-top: auto;
+    margin-bottom: auto;
+  }
+
+  .sgx-bio-hero-card {
+    padding: 0.55rem 0.7rem !important;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .sgx-bio-hero-inner {
+    gap: 0.35rem 0.55rem !important;
+  }
+
+  .sgx-bio-portrait-wrap {
+    grid-row: span 1 / span 1 !important;
+  }
+
+  .sgx-bio-portrait {
+    width: 50px !important;
+    height: 50px !important;
+  }
+
+  .sgx-bio-portrait-badge {
+    display: none !important;
+  }
+
+  .sgx-bio-headline {
+    gap: 0.15rem !important;
+  }
+
+  .sgx-bio-role-badge {
+    font-size: 9px !important;
+    padding: 1px 6px !important;
+  }
+
+  .sgx-bio-title {
+    font-size: clamp(0.95rem, 2.2vw, 1.2rem) !important;
+    line-height: 1.12 !important;
+  }
+
+  .sgx-bio-copy {
+    grid-column: span 2 / span 2 !important;
+    grid-column-start: 1 !important;
+    font-size: 10px !important;
+    line-height: 1.26 !important;
+    gap: 0.25rem !important;
+  }
+
+  .sgx-bio-copy p {
+    margin: 0;
+  }
+
+  .sgx-bio-meta {
+    grid-column: span 2 / span 2 !important;
+    grid-column-start: 1 !important;
+    gap: 0.3rem !important;
+    padding-top: 0.1rem !important;
+    font-size: 9px !important;
+  }
+
+  .sgx-bio-meta > span {
+    padding: 1px 6px !important;
+  }
+
+  .sgx-bio-arsenal-card {
+    padding: 0.55rem 0.65rem !important;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem !important;
+  }
+
+  .sgx-bio-arsenal-title {
+    font-size: 11px !important;
+  }
+
+  .sgx-bio-arsenal-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 0.35rem !important;
+    flex: 1;
+  }
+
+  .sgx-bio-arsenal-item {
+    padding: 0.38rem 0.45rem !important;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .sgx-bio-arsenal-item > div {
+    font-size: 9px !important;
+  }
+
+  .sgx-bio-arsenal-item > p {
+    font-size: 9.5px !important;
+    line-height: 1.2 !important;
+  }
+
+  .sgx-bio-lock-card {
+    padding: 0.7rem 1rem !important;
+    gap: 0.45rem !important;
+    max-width: 30rem !important;
+  }
+
+  .sgx-bio-lock-title {
+    font-size: 1.1rem !important;
+  }
+}
+

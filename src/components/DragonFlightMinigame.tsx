@@ -10,6 +10,8 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import * as THREE from 'three';
 import { createThreeStage } from '../services/three-stage';
+import { createStarfieldFromGlb, loadSpaceGlbParts } from '../services/space-glb-cache';
+import { CLOUDFLARE_ASTEROID_MODEL } from '../config/cloudflare-assets';
 import { soundEngine } from '../services/sound-effects';
 import {
   checkRingCollisions,
@@ -24,6 +26,13 @@ import {
   TouchFlightControls
 } from './TouchFlightControls';
 import { Sparkles, ArrowLeft } from 'lucide-react';
+
+// Pre-allocated scratch math helpers for zero-GC asteroid rotation updates
+const _astMat4 = new THREE.Matrix4();
+const _astPos = new THREE.Vector3();
+const _astQuat = new THREE.Quaternion();
+const _astEuler = new THREE.Euler();
+const _astScale = new THREE.Vector3();
 
 interface DragonFlightMinigameProps {
   destination: 'OBSERVATORY' | 'SPARK' | 'SHOWCASE' | 'BIOGRAPHY';
@@ -306,39 +315,123 @@ export const DragonFlightMinigame: React.FC<DragonFlightMinigameProps> = ({
     portalGroup.add(portalLight);
     scene.add(portalGroup);
 
-    // Space Asteroids / Celestial debris along path (single InstancedMesh draw call)
-    const asteroidCount = 35;
-    const asteroidGeo = new THREE.DodecahedronGeometry(2.5, 1);
-    const asteroidMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.8 });
-    const asteroidInstanced = new THREE.InstancedMesh(asteroidGeo, asteroidMat, asteroidCount);
-    const asteroidDummy = new THREE.Object3D();
-    for (let a = 0; a < asteroidCount; a++) {
-      asteroidDummy.position.set(
-        (Math.random() - 0.5) * 80,
-        (Math.random() - 0.5) * 50,
-        Math.random() * 800
-      );
-      asteroidDummy.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
-      asteroidDummy.scale.setScalar(0.8 + Math.random() * 1.5);
-      asteroidDummy.updateMatrix();
-      asteroidInstanced.setMatrixAt(a, asteroidDummy.matrix);
-    }
-    asteroidInstanced.instanceMatrix.needsUpdate = true;
-    scene.add(asteroidInstanced);
+    // Space Asteroids (Asteroid.glb InstancedMesh) with wide central flight corridor & high spacing
+    let isSceneDisposed = false;
+    const asteroidCount = 36;
+    const asteroidGroup = new THREE.Group();
+    scene.add(asteroidGroup);
 
-    // Starfield Background
+    const astPosX = new Float32Array(asteroidCount);
+    const astPosY = new Float32Array(asteroidCount);
+    const astPosZ = new Float32Array(asteroidCount);
+    const astRotX = new Float32Array(asteroidCount);
+    const astRotY = new Float32Array(asteroidCount);
+    const astRotZ = new Float32Array(asteroidCount);
+    const astSpinX = new Float32Array(asteroidCount);
+    const astSpinY = new Float32Array(asteroidCount);
+    const astScaleArr = new Float32Array(asteroidCount);
+
+    let placedAsteroids = 0;
+    let attempts = 0;
+    while (placedAsteroids < asteroidCount && attempts < 2400) {
+      attempts++;
+      const ax = (Math.random() - 0.5) * 310;
+      const ay = (Math.random() - 0.5) * 190;
+      const az = 35 + Math.random() * 790;
+
+      // Wide clear central corridor so dragon never accidentally collides while advancing
+      const corridorNorm = Math.hypot(ax / 44, ay / 30);
+      if (corridorNorm < 1.08) continue;
+
+      // Clear buffer around portal at end of corridor
+      if (Math.hypot(ax, ay, az - portalZ) < 42) continue;
+
+      // Clear buffer around all spawned celestial rings
+      let nearRing = false;
+      for (let r = 0; r < rings.length; r++) {
+        const rp = rings[r].position;
+        if (Math.hypot(ax - rp.x, ay - rp.y, az - rp.z) < 32) {
+          nearRing = true;
+          break;
+        }
+      }
+      if (nearRing) continue;
+
+      // Enforce wide spatial separation between neighboring asteroids
+      let tooClose = false;
+      for (let prev = 0; prev < placedAsteroids; prev++) {
+        if (Math.hypot(ax - astPosX[prev], ay - astPosY[prev], az - astPosZ[prev]) < 32) {
+          tooClose = true;
+          break;
+        }
+      }
+      if (tooClose) continue;
+
+      astPosX[placedAsteroids] = ax;
+      astPosY[placedAsteroids] = ay;
+      astPosZ[placedAsteroids] = az;
+      astRotX[placedAsteroids] = Math.random() * Math.PI * 2;
+      astRotY[placedAsteroids] = Math.random() * Math.PI * 2;
+      astRotZ[placedAsteroids] = Math.random() * Math.PI * 2;
+      astSpinX[placedAsteroids] = (Math.random() - 0.5) * 0.22;
+      astSpinY[placedAsteroids] = (Math.random() >= 0 ? 1 : -1) * (0.08 + Math.random() * 0.16);
+      // Scale proportional to previous asteroid radius (~2.4 to ~5.6 -> ~4.8 to ~11.2 diameter)
+      astScaleArr[placedAsteroids] = 4.8 + Math.random() * 6.4;
+      placedAsteroids++;
+    }
+
+    const asteroidMeshes: THREE.InstancedMesh[] = [];
+    const asteroidGeometries: THREE.BufferGeometry[] = [];
+    const asteroidMaterials: THREE.Material[] = [];
+
+    void loadSpaceGlbParts(CLOUDFLARE_ASTEROID_MODEL.url).then((parts) => {
+      if (isSceneDisposed || !parts || parts.length === 0 || placedAsteroids === 0) return;
+
+      for (let p = 0; p < parts.length; p++) {
+        const part = parts[p];
+        const geo = part.geometry.clone();
+        const mat = part.material.clone();
+        if (mat instanceof THREE.MeshStandardMaterial || mat instanceof THREE.MeshPhysicalMaterial) {
+          mat.envMapIntensity = Math.max(mat.envMapIntensity ?? 1, 1.3);
+          mat.needsUpdate = true;
+        }
+
+        const inst = new THREE.InstancedMesh(geo, mat, placedAsteroids);
+        inst.frustumCulled = false;
+
+        for (let a = 0; a < placedAsteroids; a++) {
+          _astPos.set(astPosX[a], astPosY[a], astPosZ[a]);
+          _astEuler.set(astRotX[a], astRotY[a], astRotZ[a]);
+          _astQuat.setFromEuler(_astEuler);
+          _astScale.setScalar(astScaleArr[a]);
+          _astMat4.compose(_astPos, _astQuat, _astScale);
+          inst.setMatrixAt(a, _astMat4);
+        }
+        inst.instanceMatrix.needsUpdate = true;
+
+        asteroidMeshes.push(inst);
+        asteroidGeometries.push(geo);
+        asteroidMaterials.push(mat);
+        asteroidGroup.add(inst);
+      }
+    });
+
+    // Starfield Background (Star.glb InstancedMesh)
     const starCount = 3000;
-    const starsGeo = new THREE.BufferGeometry();
     const starPos = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
       starPos[i * 3] = (Math.random() - 0.5) * 600;
       starPos[i * 3 + 1] = (Math.random() - 0.5) * 400;
       starPos[i * 3 + 2] = Math.random() * 1200;
     }
-    starsGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    const starsMat = new THREE.PointsMaterial({ color: 0xe2e8f0, size: 1.1 });
-    const stars = new THREE.Points(starsGeo, starsMat);
-    scene.add(stars);
+    const starField = createStarfieldFromGlb({
+      scene,
+      positions: starPos,
+      baseScale: 1.35,
+      tintHex: 0xe2e8f0,
+      opacity: 0.92,
+      fog: true
+    });
 
     // Cosmic Lighting
     const hemiLight = new THREE.HemisphereLight(0x88ccff, 0x1e1b4b, 1.0);
@@ -600,6 +693,25 @@ export const DragonFlightMinigame: React.FC<DragonFlightMinigameProps> = ({
       portalOuter.rotation.z += 0.9 * delta;
       portalInner.rotation.z -= 1.5 * delta;
 
+      // Slow asteroid rotation (zero per-frame allocations)
+      if (asteroidMeshes.length > 0 && placedAsteroids > 0) {
+        for (let a = 0; a < placedAsteroids; a++) {
+          astRotX[a] += astSpinX[a] * delta;
+          astRotY[a] += astSpinY[a] * delta;
+          _astPos.set(astPosX[a], astPosY[a], astPosZ[a]);
+          _astEuler.set(astRotX[a], astRotY[a], astRotZ[a]);
+          _astQuat.setFromEuler(_astEuler);
+          _astScale.setScalar(astScaleArr[a]);
+          _astMat4.compose(_astPos, _astQuat, _astScale);
+          for (let m = 0; m < asteroidMeshes.length; m++) {
+            asteroidMeshes[m].setMatrixAt(a, _astMat4);
+          }
+        }
+        for (let m = 0; m < asteroidMeshes.length; m++) {
+          asteroidMeshes[m].instanceMatrix.needsUpdate = true;
+        }
+      }
+
       // ==========================================
       // PERSISTENT RING COLLISION & COLLECTION CHECK (ZERO-LAG)
       // ==========================================
@@ -677,11 +789,19 @@ export const DragonFlightMinigame: React.FC<DragonFlightMinigameProps> = ({
       portalInnerMat.dispose();
       portalCoreGeo.dispose();
       portalCoreMat.dispose();
-      asteroidInstanced.dispose();
-      asteroidGeo.dispose();
-      asteroidMat.dispose();
-      starsGeo.dispose();
-      starsMat.dispose();
+      isSceneDisposed = true;
+      for (let m = 0; m < asteroidMeshes.length; m++) {
+        asteroidMeshes[m].dispose();
+        asteroidGroup.remove(asteroidMeshes[m]);
+      }
+      for (let g = 0; g < asteroidGeometries.length; g++) {
+        asteroidGeometries[g].dispose();
+      }
+      for (let m = 0; m < asteroidMaterials.length; m++) {
+        asteroidMaterials[m].dispose();
+      }
+      scene.remove(asteroidGroup);
+      starField.dispose();
       trailGeo.dispose();
       trailMat.dispose();
       dragon.dispose();

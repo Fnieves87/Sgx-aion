@@ -228,7 +228,7 @@ export const SGXGlobalProgressionHUD: React.FC<SGXGlobalProgressionHUDProps> = (
     <>
       {/* Compact Top HUD Zone: Music Mute + HITOS Dropdown + Optional Fast Travel + Safe Reset (non-blocking wrapper) */}
       <div
-        className={`fixed z-40 flex items-center gap-1 sm:gap-1.5 max-w-[calc(100vw-0.75rem)] ${
+        className={`sgx-global-hud-bar fixed z-40 flex items-center gap-1 sm:gap-1.5 max-w-[calc(100vw-0.75rem)] ${
           isBossScene
             ? 'top-2.5 right-2.5 sm:top-3 sm:right-4 justify-end'
             : 'top-2.5 sm:top-3 left-1/2 -translate-x-1/2 justify-center'
@@ -298,7 +298,7 @@ export const SGXGlobalProgressionHUD: React.FC<SGXGlobalProgressionHUDProps> = (
             title="Viaje Rápido entre Zonas"
           >
             <Zap className="w-3.5 h-3.5 text-[#FDCC0D] shrink-0" />
-            <span className="hidden sm:inline">Viaje Rápido</span>
+            <span className="hidden sm:inline sgx-landscape-hide-label">Viaje Rápido</span>
           </button>
         )}
 

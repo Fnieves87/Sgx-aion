@@ -9,6 +9,7 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import * as THREE from 'three';
 import { createThreeStage } from '../services/three-stage';
+import { createStarfieldFromGlb } from '../services/space-glb-cache';
 import { soundEngine } from '../services/sound-effects';
 import { storageManager } from '../services/storage-manager';
 import { createConfiguredGlbLoader, deepDisposeObject } from '../services/dragon-model-store';
@@ -204,9 +205,8 @@ export const GalaxyNexusView: React.FC<GalaxyNexusViewProps> = ({
     const centerGlow = new THREE.PointLight(0xfff5cc, 4.0, 150);
     scene.add(centerGlow);
 
-    // Deep Starfield
+    // Deep Starfield (Star.glb InstancedMesh)
     const starCount = 3000;
-    const starGeo = new THREE.BufferGeometry();
     const starPositions = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
       const r = 80 + Math.random() * 300;
@@ -216,10 +216,14 @@ export const GalaxyNexusView: React.FC<GalaxyNexusViewProps> = ({
       starPositions[i * 3 + 1] = r * Math.sin(ph) * Math.sin(th);
       starPositions[i * 3 + 2] = r * Math.cos(ph);
     }
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    const starMat = new THREE.PointsMaterial({ color: 0x94a3b8, size: 0.9 });
-    const stars = new THREE.Points(starGeo, starMat);
-    scene.add(stars);
+    const starField = createStarfieldFromGlb({
+      scene,
+      positions: starPositions,
+      baseScale: 1.05,
+      tintHex: 0xcbd5e1,
+      opacity: 0.9,
+      fog: false
+    });
 
     const clearModelGroup = (targetGroup: THREE.Group) => {
       deepDisposeObject(targetGroup);
@@ -927,6 +931,7 @@ export const GalaxyNexusView: React.FC<GalaxyNexusViewProps> = ({
 
       dragon.dispose();
       mixers.forEach((m) => m.stopAllAction());
+      starField.dispose();
       deepDisposeObject(scene);
       burstPool.dispose();
       zoneRingTorusGeo.dispose();

@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { createThreeStage } from '../services/three-stage';
+import { createStarfieldFromGlb } from '../services/space-glb-cache';
 import { soundEngine } from '../services/sound-effects';
 import { CLOUDFLARE_SLEEPER_DRAGON_MODEL } from '../config/cloudflare-assets';
 import { createCosmicDragon, DragonInstance } from './CosmicDragonModel';
@@ -130,7 +131,6 @@ export const ObservatorioScene: React.FC<ObservatorioSceneProps> = ({
     // 2. ESTRELLAS TITILANTES SUTILES EN EL CIELO DEL OBSERVATORIO
     // =========================================================================
     const starCount = 180;
-    const starGeo = new THREE.BufferGeometry();
     const starPositions = new Float32Array(starCount * 3);
     const starScales = new Float32Array(starCount);
 
@@ -146,17 +146,15 @@ export const ObservatorioScene: React.FC<ObservatorioSceneProps> = ({
       starScales[i] = 0.5 + Math.random() * 1.5;
     }
 
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-
-    const starMat = new THREE.PointsMaterial({
-      color: 0x99e6ff,
-      size: 0.12,
-      transparent: true,
+    const starField = createStarfieldFromGlb({
+      scene,
+      positions: starPositions,
+      scales: starScales,
+      baseScale: 0.14,
+      tintHex: 0x99e6ff,
       opacity: 0.85,
-      blending: THREE.AdditiveBlending
+      fog: false
     });
-    const starPoints = new THREE.Points(starGeo, starMat);
-    scene.add(starPoints);
 
     // =========================================================================
     // 3. EL DRAGÓN CÓSMICO DURMIENDO PLÁCIDAMENTE CERCA DEL TELESCOPIO (Sleeper.glb)
@@ -290,8 +288,8 @@ export const ObservatorioScene: React.FC<ObservatorioSceneProps> = ({
       // 2. Respiración rítmica del dragón durmiente (o animación del modelo GLB)
       sleepingDragon.updateAnimation(time, true, false, delta, { speedRatio: 0, turnRate: 0 });
 
-      // 3. Titileo de estrellas en el cielo de la imagen
-      starMat.opacity = 0.5 + Math.sin(time * 3.5) * 0.35;
+      // 3. Titileo de estrellas Star.glb en el cielo de la imagen
+      starField.setOpacity(0.5 + Math.sin(time * 3.5) * 0.35);
       lensGlow.scale.setScalar(1 + Math.sin(time * 2.5) * 0.12);
 
       // Zoom out cinemático suave hacia el Hub (sin recrear WebGL)
@@ -330,6 +328,7 @@ export const ObservatorioScene: React.FC<ObservatorioSceneProps> = ({
           else m.material?.dispose();
         }
       });
+      starField.dispose();
       sleepingDragon.dispose();
       masterTexture.dispose();
       disposeStage();

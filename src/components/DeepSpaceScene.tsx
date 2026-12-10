@@ -13,6 +13,7 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import * as THREE from 'three';
 import { createThreeStage } from '../services/three-stage';
+import { createStarfieldFromGlb } from '../services/space-glb-cache';
 import { soundEngine } from '../services/sound-effects';
 import { useRingProgression } from '../services/ring-progression';
 import { storageManager } from '../services/storage-manager';
@@ -193,9 +194,8 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
       onContextRestored: () => setContextLost(false)
     });
 
-    // Deep Cosmic Starfield (4000 points centered around the expanded circular arena)
+    // Deep Cosmic Starfield (4000 Star.glb instances centered around expanded circular arena)
     const starCount = 4000;
-    const starGeo = new THREE.BufferGeometry();
     const starPositions = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
 
@@ -220,20 +220,17 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
         starColors[i * 3] = 0.7; starColors[i * 3 + 1] = 0.4; starColors[i * 3 + 2] = 1.0; // Violet
       }
     }
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
-    const starMat = new THREE.PointsMaterial({
-      size: 1.4,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.9
+    const starField = createStarfieldFromGlb({
+      scene,
+      positions: starPositions,
+      colors: starColors,
+      baseScale: 1.75,
+      opacity: 0.95,
+      fog: false
     });
-    const starField = new THREE.Points(starGeo, starMat);
-    scene.add(starField);
 
-    // Distant Galaxy Spiral
+    // Distant Galaxy Spiral (2200 Star.glb instances)
     const galaxyPointsCount = 2200;
-    const galaxyGeo = new THREE.BufferGeometry();
     const galaxyPos = new Float32Array(galaxyPointsCount * 3);
     const galaxyCols = new Float32Array(galaxyPointsCount * 3);
     for (let i = 0; i < galaxyPointsCount; i++) {
@@ -248,19 +245,17 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
       galaxyCols[i * 3 + 1] = 0.2 + Math.random() * 0.5;
       galaxyCols[i * 3 + 2] = 0.9;
     }
-    galaxyGeo.setAttribute('position', new THREE.BufferAttribute(galaxyPos, 3));
-    galaxyGeo.setAttribute('color', new THREE.BufferAttribute(galaxyCols, 3));
-    const galaxyMat = new THREE.PointsMaterial({
-      size: 1.1,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.65
+    const spiralGalaxy = createStarfieldFromGlb({
+      scene,
+      positions: galaxyPos,
+      colors: galaxyCols,
+      baseScale: 1.25,
+      opacity: 0.8,
+      fog: false
     });
-    const spiralGalaxy = new THREE.Points(galaxyGeo, galaxyMat);
-    spiralGalaxy.position.set(0, 56, -395);
-    spiralGalaxy.scale.set(2.2, 2.2, 2.2);
-    spiralGalaxy.rotation.x = Math.PI / 3.2;
-    scene.add(spiralGalaxy);
+    spiralGalaxy.group.position.set(0, 56, -395);
+    spiralGalaxy.group.scale.set(2.2, 2.2, 2.2);
+    spiralGalaxy.group.rotation.x = Math.PI / 3.2;
 
     // Lighting
     const ambientLight = new THREE.AmbientLight(0x101b33, 1.4);
@@ -305,10 +300,19 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
     }
 
     const vortexObjects: VortexObject[] = [];
+    const baseVortexDiameter = 24.8; // Outer ring diameter (12.2 * 2 + 0.4)
+    const refDragonBox = new THREE.Box3();
+    const refDragonSize = new THREE.Vector3();
+    let dragonReferenceMaxDim = 10.5 * 1.4; // Initial baseline matching CosmicDragonModel TARGET_DRAGON_EXTENT * 1.4
+    let currentVortexScale = (dragonReferenceMaxDim * 3) / baseVortexDiameter;
+    let vortexCollisionRadius = (dragonReferenceMaxDim * 3) * 0.42;
+    let vortexLabelYOffset = (baseVortexDiameter * 0.58) * currentVortexScale + 3.2;
+    let dragonBoxSynced = false;
 
     activeVortices.forEach((v) => {
       const vGroup = new THREE.Group();
       vGroup.position.copy(v.position);
+      vGroup.scale.setScalar(currentVortexScale);
 
       // Core Glowing Sphere (or obsidian void core for Red Boss)
       const coreGeo = new THREE.SphereGeometry(v.darkCore ? 4.4 : 3.5, 24, 24);
@@ -320,7 +324,7 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
       vGroup.add(core);
 
       // Point Light from Vortex
-      const vLight = new THREE.PointLight(v.colorThree, v.darkCore ? 5.5 : 4.0, 95);
+      const vLight = new THREE.PointLight(v.colorThree, v.darkCore ? 5.5 : 4.0, 130);
       vGroup.add(vLight);
 
       // Concentric Torus Rings
@@ -459,8 +463,28 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
       const time = timer.getElapsed();
 
       // Ambient celestial rotations (delta-timed)
-      starField.rotation.y += 0.018 * delta;
-      spiralGalaxy.rotation.z += 0.036 * delta;
+      starField.group.rotation.y += 0.018 * delta;
+      spiralGalaxy.group.rotation.z += 0.036 * delta;
+
+      // Sync exact 3x dragon Box3 scale for Hub vortices once Aion Flyer.glb finishes loading
+      if (!dragonBoxSynced && dragon.isReady()) {
+        dragonBoxSynced = true;
+        dragon.group.updateMatrixWorld(true);
+        refDragonBox.setFromObject(dragon.group);
+        if (!refDragonBox.isEmpty()) {
+          refDragonBox.getSize(refDragonSize);
+          const measuredMax = Math.max(refDragonSize.x, refDragonSize.y, refDragonSize.z);
+          if (measuredMax > 0.5) {
+            dragonReferenceMaxDim = measuredMax;
+            currentVortexScale = (dragonReferenceMaxDim * 3) / baseVortexDiameter;
+            vortexCollisionRadius = (dragonReferenceMaxDim * 3) * 0.42;
+            vortexLabelYOffset = (baseVortexDiameter * 0.58) * currentVortexScale + 3.2;
+            for (let idx = 0; idx < vortexObjects.length; idx++) {
+              vortexObjects[idx].group.scale.setScalar(currentVortexScale);
+            }
+          }
+        }
+      }
 
       // Animate Vortices (indexed loops, zero allocations)
       for (let idx = 0; idx < vortexObjects.length; idx++) {
@@ -573,16 +597,15 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
         const dYellow = yellowVortex ? dragonPos.distanceTo(yellowVortex.position) : Infinity;
         const dRedBoss = redBossVortex ? dragonPos.distanceTo(redBossVortex.position) : Infinity;
 
-        const collisionRadius = 10.5;
-        if (dShowcase < collisionRadius) {
+        if (dShowcase < vortexCollisionRadius) {
           triggerVortexEnter('SHOWCASE');
-        } else if (dSpark < collisionRadius) {
+        } else if (dSpark < vortexCollisionRadius) {
           triggerVortexEnter('SPARK');
-        } else if (dBio < collisionRadius) {
+        } else if (dBio < vortexCollisionRadius) {
           triggerVortexEnter('BIOGRAPHY');
-        } else if (yellowVortex && dYellow < collisionRadius) {
+        } else if (yellowVortex && dYellow < vortexCollisionRadius) {
           triggerVortexEnter('YELLOW_MINIGAME');
-        } else if (redBossVortex && dRedBoss < collisionRadius) {
+        } else if (redBossVortex && dRedBoss < vortexCollisionRadius) {
           triggerVortexEnter('RED_BOSS');
         }
       } else {
@@ -608,7 +631,7 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
 
       for (let i = 0; i < activeVortices.length; i++) {
         const v = activeVortices[i];
-        labelProjVec.set(v.position.x, v.position.y + 16.5, v.position.z);
+        labelProjVec.set(v.position.x, v.position.y + vortexLabelYOffset, v.position.z);
         labelProjVec.project(camera);
 
         if (labelProjVec.z > 1 || labelProjVec.z < -1) {
@@ -664,10 +687,8 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('mousemove', handleMouseMove);
-      starGeo.dispose();
-      starMat.dispose();
-      galaxyGeo.dispose();
-      galaxyMat.dispose();
+      starField.dispose();
+      spiralGalaxy.dispose();
       dragon.dispose();
       vortexObjects.forEach((v) => {
         v.torusRings.forEach((r) => {
