@@ -9,6 +9,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import damascusTexUrl from '../../assets/images/sgx_texture_damascus_1791517792930.jpg';
 import {
   Box,
   Sparkles,
@@ -312,7 +313,7 @@ export const ShowcaseModule: React.FC<ShowcaseModuleProps> = ({ onOpenRemix }) =
     const textureLoader = new THREE.TextureLoader();
     textureLoader.setCrossOrigin('anonymous');
     textureLoader.load(
-      '/src/assets/images/sgx_texture_damascus_1791517792930.jpg',
+      damascusTexUrl,
       (tex) => {
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;

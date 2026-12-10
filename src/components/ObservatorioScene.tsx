@@ -16,7 +16,7 @@ import { createCosmicDragon, DragonInstance } from './CosmicDragonModel';
 import { WebGLContextLostOverlay } from './WebGLContextLostOverlay';
 import { Compass, Eye, AlertTriangle } from 'lucide-react';
 
-const OBSERVATORIO_IMAGE_PATH = '/assets/aistudio/observatorio_master_5b716a1e.png';
+const OBSERVATORIO_IMAGE_PATH = `${import.meta.env.BASE_URL}assets/aistudio/observatorio_master_5b716a1e.png`;
 
 interface ObservatorioSceneProps {
   onLookThroughTelescope: () => void;

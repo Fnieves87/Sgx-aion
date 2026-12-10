@@ -194,7 +194,7 @@ export const BiographyView: React.FC<BiographyViewProps> = ({
                 >
                   {!imgFailed ? (
                     <img
-                      src="/assets/aistudio/Aion_Idle_f81aa111.png"
+                      src={`${import.meta.env.BASE_URL}assets/aistudio/Aion_Idle_f81aa111.png`}
                       alt="Retrato de Fabian Nieves Dávila (Aion)"
                       crossOrigin="anonymous"
                       onError={() => setImgFailed(true)}
