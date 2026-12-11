@@ -759,6 +759,11 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
         return;
       }
 
+      if (activeMode === 'inspect') {
+        exitInspectionMode(targetMode === 'orbital' ? 'orbital' : 'dragon');
+        return;
+      }
+
       if (targetMode === 'orbital') {
         inspectedPedestal = null;
         isTransitioningCamera = true;
@@ -1327,13 +1332,15 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
         </div>
       </div>
 
-      {/* Discreet Bottom-Left Controls Tag (Desktop only) */}
-      <div
-        className="hidden sm:block fixed bottom-3 left-3 z-20 px-2.5 py-1 rounded-lg bg-[#05080f]/88 border border-[#32527B]/50 text-[10px] font-mono-telemetry text-slate-300 shadow-md whitespace-nowrap"
-        style={{ pointerEvents: 'none' }}
-      >
-        W/S: Volar · A/D: Girar · Shift: Turbo · Arrastrar: 360°
-      </div>
+      {/* Discreet Bottom-Left Controls Tag (Desktop only, hidden while inspecting a model) */}
+      {!activePedestalModel && (
+        <div
+          className="hidden sm:block fixed bottom-3 left-3 z-20 px-2.5 py-1 rounded-lg bg-[#05080f]/88 border border-[#32527B]/50 text-[10px] font-mono-telemetry text-slate-300 shadow-md whitespace-nowrap"
+          style={{ pointerEvents: 'none' }}
+        >
+          W/S: Volar · A/D: Girar · Shift: Turbo · Arrastrar: 360°
+        </div>
+      )}
 
       {/* Empty Showcase Milestone Notice (< 20 rings & not Admin) */}
       {visibleModels.length === 0 && (
@@ -1355,81 +1362,48 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
         <TouchFlightControls inputRef={virtualInputRef} mode="planet" />
       )}
 
-      {/* NON-OBSTRUCTING RIGHT-SIDE SLIDE-OVER PANEL (Inspection Camera / Proximity) */}
-      <aside
-        className={`pointer-events-auto absolute top-0 right-0 bottom-0 w-full max-w-[92vw] sm:w-96 z-30 bg-[#0a121e]/95 border-l border-[#32527B]/80 shadow-2xl p-6 flex flex-col justify-between transition-transform duration-500 ease-out ${
-          activePedestalModel ? 'translate-x-0' : 'translate-x-full'
-        }`}
-      >
-        {activePedestalModel && (
-          <>
-            <div className="space-y-4">
-              {/* Header Badge */}
-              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="w-2.5 h-2.5 rounded-full bg-cyan-400 shadow-[0_0_8px_#00ffff]" />
-                  <span className="text-[11px] font-mono-telemetry text-cyan-400 tracking-wider font-bold">
-                    CÁMARA DE INSPECCIÓN
-                  </span>
-                </div>
-                <span className="text-[10px] font-mono-telemetry px-2 py-0.5 rounded bg-slate-800 text-slate-300">
-                  GLB CLOUDFLARE R2
-                </span>
-              </div>
+      {/* COMPACT INSPECTION OVERLAY: Model Name Only + Compact Exit Button (Center 100% Clear) */}
+      {activePedestalModel && (
+        <div
+          className="fixed bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 z-30 flex items-center justify-between gap-2"
+          style={{ pointerEvents: 'none' }}
+        >
+          <div
+            className="inline-flex items-center gap-2 bg-[#05080F]/88 backdrop-blur-md border border-[#FDCC0D]/65 shadow-[0_0_18px_rgba(0,255,255,0.16)] max-w-[min(62vw,280px)]"
+            style={{
+              pointerEvents: 'none',
+              padding: 'clamp(5px, 0.85vw, 8px) clamp(10px, 1.5vw, 14px)',
+              clipPath:
+                'polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px))'
+            }}
+          >
+            <span className="w-2 h-2 rounded-full bg-[#00FFFF] shadow-[0_0_8px_#00ffff] shrink-0" />
+            <h2
+              className="font-heading font-bold text-white tracking-wide whitespace-nowrap truncate"
+              style={{ fontSize: 'clamp(11px, 1.4vw, 14px)' }}
+            >
+              {activePedestalModel.name}
+            </h2>
+          </div>
 
-              {/* Title & Tagline */}
-              <div>
-                <h2 className="text-2xl font-heading font-black text-white drop-shadow-md">
-                  {activePedestalModel.name}
-                </h2>
-                <div className="text-xs font-mono-telemetry text-amber-300 mt-1">
-                  Archivo: {activePedestalModel.glbFileName} · Escala: {activePedestalModel.scale}x
-                </div>
-              </div>
-
-              {/* Description */}
-              <div className="p-4 rounded-xl bg-[#05080f]/75 border border-slate-800 text-xs text-slate-200 leading-relaxed font-sans">
-                {activePedestalModel.description}
-              </div>
-
-              {/* Technical Telemetry Specs */}
-              <div className="p-3 rounded-lg bg-[#0d1829]/65 border border-slate-800/80 space-y-1.5 text-[11px] font-mono-telemetry text-slate-400">
-                <div className="flex justify-between">
-                  <span>Iluminación PBR:</span>
-                  <span className="text-cyan-300">RoomEnvironment PMREM</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Encuadre Automático:</span>
-                  <span className="text-slate-200">THREE.Box3 Óptimo</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>Almacenamiento:</span>
-                  <span className="text-emerald-400 font-semibold">Cloudflare R2 + DRACO</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Actions */}
-            <div className="pt-4 border-t border-slate-800 space-y-2.5">
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClickSound();
-                  setModeBridgeRef.current?.('dragon');
-                }}
-                className="w-full py-2.5 px-3 rounded-lg bg-[#122238] hover:bg-[#19304f] border border-[#00FFFF]/50 text-[#00FFFF] font-mono-telemetry text-xs font-semibold flex items-center justify-center gap-2 transition-all"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Alejarse / Volver al Dragón [S]</span>
-              </button>
-
-              <div className="text-center text-[11px] font-mono-telemetry text-slate-400">
-                Pulsa <strong className="text-amber-400">S</strong> o gira la rueda del mouse para alejarte.
-              </div>
-            </div>
-          </>
-        )}
-      </aside>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClickSound();
+              setModeBridgeRef.current?.('dragon');
+            }}
+            className="sgx-hud-btn inline-flex items-center gap-1.5 bg-[#05080F]/90 hover:bg-[#122238] border border-[#00FFFF]/65 text-[#00FFFF] font-mono-telemetry font-semibold shadow-[0_0_16px_rgba(0,255,255,0.18)] transition-transform active:scale-95 shrink-0"
+            style={{
+              pointerEvents: 'auto',
+              clipPath:
+                'polygon(0 0, calc(100% - 8px) 0, 100% 8px, 100% 100%, 8px 100%, 0 calc(100% - 8px))'
+            }}
+          >
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+            <span>Alejarse</span>
+          </button>
+        </div>
+      )}
 
       {/* OWNER AUTHENTICATION MODAL */}
       <OwnerAuthModal
