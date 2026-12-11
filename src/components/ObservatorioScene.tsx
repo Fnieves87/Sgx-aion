@@ -31,6 +31,7 @@ export const ObservatorioScene: React.FC<ObservatorioSceneProps> = ({
   onRepeatObservatoryFlight
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const welcomeBannerRef = useRef<HTMLDivElement>(null);
   const [isZoomingOut, setIsZoomingOut] = useState<boolean>(false);
   const [fadeOutActive, setFadeOutActive] = useState<boolean>(false);
   const [imageState, setImageState] = useState<'loading' | 'loaded' | 'error'>('loading');
@@ -261,6 +262,7 @@ export const ObservatorioScene: React.FC<ObservatorioSceneProps> = ({
     let animationFrameId: number;
     const timer = new THREE.Timer();
     timer.connect(document);
+    const dragonAnchorProj = new THREE.Vector3();
 
     const animate = (timestamp?: number) => {
       animationFrameId = requestAnimationFrame(animate);
@@ -300,6 +302,34 @@ export const ObservatorioScene: React.FC<ObservatorioSceneProps> = ({
       }
 
       renderer.render(scene, camera);
+
+      // Proyectar etiqueta de bienvenida a la derecha del dragón durmiente (sin GC)
+      const bannerEl = welcomeBannerRef.current;
+      if (bannerEl && !isZoomingOutRef.current) {
+        dragonAnchorProj
+          .set(
+            sleepingDragon.group.position.x + 1.05,
+            sleepingDragon.group.position.y + 0.12,
+            sleepingDragon.group.position.z
+          )
+          .project(camera);
+
+        const vw = container.clientWidth || window.innerWidth;
+        const vh = container.clientHeight || window.innerHeight;
+        const bw = bannerEl.offsetWidth || 240;
+        const bh = bannerEl.offsetHeight || 56;
+
+        const rawX = (dragonAnchorProj.x * 0.5 + 0.5) * vw;
+        const rawY = (-dragonAnchorProj.y * 0.5 + 0.5) * vh - bh * 0.5;
+
+        const clampedX = Math.max(12, Math.min(vw - bw - 12, rawX));
+        const minSafeY = vh * 0.5 + 34;
+        const maxSafeY = Math.max(minSafeY, vh - bh - 56);
+        const clampedY = Math.max(minSafeY, Math.min(maxSafeY, rawY));
+
+        bannerEl.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0)`;
+        bannerEl.style.opacity = '1';
+      }
     };
 
     animate();
@@ -392,6 +422,32 @@ export const ObservatorioScene: React.FC<ObservatorioSceneProps> = ({
             <Eye className="w-4 h-4 sm:w-5 sm:h-5 text-[#FDCC0D] shrink-0" />
             <span className="whitespace-nowrap">Mirar por el Telescopio</span>
           </button>
+        </div>
+      )}
+
+      {/* Welcome Message to the Right of the Sleeping Dragon */}
+      {!isZoomingOut && (
+        <div
+          ref={welcomeBannerRef}
+          style={{
+            pointerEvents: 'none',
+            opacity: 0,
+            top: 0,
+            left: 0,
+            maxWidth: 'clamp(195px, 34vw, 310px)',
+            padding: 'clamp(7px, 1vw, 11px) clamp(10px, 1.5vw, 15px)',
+            clipPath:
+              'polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px))'
+          }}
+          className="fixed z-20 bg-[#05080F]/84 backdrop-blur-md border border-[#00FFFF]/55 shadow-[0_0_20px_rgba(0,255,255,0.16)]"
+        >
+          <p
+            className="text-slate-100 leading-snug font-sans"
+            style={{ fontSize: 'clamp(11px, 1.25vw, 13.5px)' }}
+          >
+            <span className="font-heading font-bold text-[#FDCC0D]">Bienvenido a SGX Aion!</span>{' '}
+            colecciona anillos para descubrir los secretos del universo
+          </p>
         </div>
       )}
 
