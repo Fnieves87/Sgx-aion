@@ -51,11 +51,21 @@ interface VortexData {
 
 type VortexTemplate = Omit<VortexData, 'position'>;
 
-const CIRCLE_CENTER_Z = -172;
-const CIRCLE_RADIUS = 148;
-const CIRCLE_BASE_Y = 2.0;
-const CIRCLE_Y_TILT = 6.5;
-const DRAGON_SPAWN_Z = 14;
+const CIRCLE_CENTER_Z = -195;
+const CIRCLE_RADIUS = 135;
+const DRAGON_SPAWN_Z = 20;
+
+// Staggered 3D spatial offsets per vortex so portals are organically distributed off-axis in X, Y, and Z
+const VORTEX_SPATIAL_OFFSETS: Record<
+  DeepSpaceOption,
+  { angleOffset: number; radiusOffset: number; yPos: number }
+> = {
+  SHOWCASE: { angleOffset: -0.14, radiusOffset: 14, yPos: 42 },
+  SPARK: { angleOffset: 0.14, radiusOffset: -12, yPos: -28 },
+  BIOGRAPHY: { angleOffset: -0.18, radiusOffset: -8, yPos: 24 },
+  YELLOW_MINIGAME: { angleOffset: 0.14, radiusOffset: -6, yPos: -36 },
+  RED_BOSS: { angleOffset: -0.1, radiusOffset: 15, yPos: 52 }
+};
 
 const BASE_VORTEX_TEMPLATES: VortexTemplate[] = [
   {
@@ -125,10 +135,12 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
 
     const count = templates.length;
     return templates.map((tpl, i) => {
-      const theta = (i / count) * Math.PI * 2;
-      const x = Math.sin(theta) * CIRCLE_RADIUS;
-      const z = CIRCLE_CENTER_Z - Math.cos(theta) * CIRCLE_RADIUS;
-      const y = CIRCLE_BASE_Y + Math.cos(theta) * CIRCLE_Y_TILT + Math.sin(theta * 2) * 2.2;
+      const offset = VORTEX_SPATIAL_OFFSETS[tpl.id];
+      const theta = (i / count) * Math.PI * 2 + offset.angleOffset;
+      const radius = CIRCLE_RADIUS + offset.radiusOffset;
+      const x = Math.sin(theta) * radius;
+      const z = CIRCLE_CENTER_Z - Math.cos(theta) * radius;
+      const y = offset.yPos;
       return {
         ...tpl,
         position: new THREE.Vector3(x, y, z)
@@ -186,7 +198,7 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
     scene.fog = new THREE.FogExp2(0x02050f, 0.0017);
 
     const camera = new THREE.PerspectiveCamera(68, container.clientWidth / Math.max(container.clientHeight, 1), 0.1, 2400);
-    camera.position.set(0, 14.0, DRAGON_SPAWN_Z + 25);
+    camera.position.set(0, 7.2, DRAGON_SPAWN_Z + 22);
 
     const { renderer, dispose: disposeStage } = createThreeStage(container, scene, camera, {
       exposure: 1.3,
@@ -279,14 +291,14 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
     const forwardVector = new THREE.Vector3(0, 0, -1);
     const cameraTargetPos = new THREE.Vector3();
     const lookTarget = new THREE.Vector3();
-    const camLookCurrent = new THREE.Vector3(0, 0.4, DRAGON_SPAWN_Z - 24);
+    const camLookCurrent = new THREE.Vector3(0, 1.4, DRAGON_SPAWN_Z - 14);
     let dragonYaw = 0;
     let yawVelocity = 0;
     let dragonPitch = 0;
     let dragonRoll = 0;
     let currentSpeed = 0;
     const maxSpeed = 44;
-    const turnSpeed = 1.9;
+    const turnSpeed = 2.05;
 
     // -------------------------------------------------------------
     // CREATE THE 3 VORTICES (Showcase 🔴, Spark 🔵, Bio 🟢)
@@ -390,42 +402,87 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
     });
 
     // -------------------------------------------------------------
-    // KEYBOARD INPUT (WASD CONTROLS)
+    // UNIFIED INPUT (W/S Forward/Back, A/D Rotate Left/Right, Mouse Pitch Up/Down)
     // -------------------------------------------------------------
-    const keys: Record<string, boolean> = {
-      w: false,
-      s: false,
-      a: false,
-      d: false
+    const keys = { w: false, s: false, a: false, d: false };
+    renderer.domElement.style.touchAction = 'none';
+
+    let mouseNormY = 0;
+    let lookPointerId: number | null = null;
+    let prevTouchX = 0;
+    let prevTouchY = 0;
+    let lastTouchTime = 0;
+    let pendingTouchYaw = 0;
+    let touchTargetPitch = 0;
+    let hasTouchPitch = false;
+
+    const clearKeys = () => {
+      keys.w = false;
+      keys.s = false;
+      keys.a = false;
+      keys.d = false;
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
-      const key = e.key.toLowerCase();
-      if (key in keys) {
-        keys[key] = true;
-      }
+      const k = e.key.toLowerCase();
+      if (k === 'w' || e.key === 'ArrowUp') keys.w = true;
+      if (k === 's' || e.key === 'ArrowDown') keys.s = true;
+      if (k === 'a' || e.key === 'ArrowLeft') keys.a = true;
+      if (k === 'd' || e.key === 'ArrowRight') keys.d = true;
     };
 
     const handleKeyUp = (e: KeyboardEvent) => {
-      const key = e.key.toLowerCase();
-      if (key in keys) {
-        keys[key] = false;
-      }
+      const k = e.key.toLowerCase();
+      if (k === 'w' || e.key === 'ArrowUp') keys.w = false;
+      if (k === 's' || e.key === 'ArrowDown') keys.s = false;
+      if (k === 'a' || e.key === 'ArrowLeft') keys.a = false;
+      if (k === 'd' || e.key === 'ArrowRight') keys.d = false;
+    };
+
+    const handleMouseMove = (e: MouseEvent) => {
+      if (performance.now() - lastTouchTime < 800) return;
+      hasTouchPitch = false;
+      const rect = container.getBoundingClientRect();
+      mouseNormY = -(((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1);
+    };
+
+    const handleTouchLookDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' || lookPointerId !== null) return;
+      lookPointerId = e.pointerId;
+      prevTouchX = e.clientX;
+      prevTouchY = e.clientY;
+      mouseNormY = 0;
+      lastTouchTime = performance.now();
+    };
+
+    const handleTouchLookMove = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' || e.pointerId !== lookPointerId) return;
+      const dx = e.clientX - prevTouchX;
+      const dy = e.clientY - prevTouchY;
+      prevTouchX = e.clientX;
+      prevTouchY = e.clientY;
+      lastTouchTime = performance.now();
+
+      pendingTouchYaw -= dx * 0.0055;
+      touchTargetPitch = THREE.MathUtils.clamp(touchTargetPitch - dy * 0.0045, -0.78, 0.78);
+      hasTouchPitch = true;
+    };
+
+    const handleTouchLookUp = (e: PointerEvent) => {
+      if (e.pointerId !== lookPointerId) return;
+      lookPointerId = null;
+      lastTouchTime = performance.now();
     };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
-
-    // Mouse Parallax & Aim
-    let mouseX = 0;
-    let mouseY = 0;
-    const handleMouseMove = (e: MouseEvent) => {
-      const rect = container.getBoundingClientRect();
-      mouseX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      mouseY = -(((e.clientY - rect.top) / rect.height) * 2 - 1);
-    };
+    window.addEventListener('blur', clearKeys);
     window.addEventListener('mousemove', handleMouseMove);
+    renderer.domElement.addEventListener('pointerdown', handleTouchLookDown);
+    window.addEventListener('pointermove', handleTouchLookMove);
+    window.addEventListener('pointerup', handleTouchLookUp);
+    window.addEventListener('pointercancel', handleTouchLookUp);
 
     // -------------------------------------------------------------
     // RENDER LOOP & WASD PHYSICS
@@ -502,92 +559,85 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
 
       if (!isTransitioningRef.current) {
         const vInput = virtualInputRef.current;
-        // WASD + touch joystick Physics & Exponentially Damped Yaw/Roll/Speed
+        // Turn A/D + D-Pad + touch drag yaw
         let targetYawVel = 0;
-        if (keys.a) targetYawVel += turnSpeed;
-        if (keys.d) targetYawVel -= turnSpeed;
-        if (Math.abs(vInput.joyX) > 0.08) targetYawVel -= vInput.joyX * turnSpeed;
+        if (keys.a || vInput.a) targetYawVel += turnSpeed;
+        if (keys.d || vInput.d) targetYawVel -= turnSpeed;
         yawVelocity = THREE.MathUtils.damp(yawVelocity, targetYawVel, 8.5, delta);
         dragonYaw += yawVelocity * delta;
 
-        // Acceleration (W / S / virtual stick & impulse)
-        let targetSpeed = 0;
-        if (keys.w) {
-          targetSpeed = maxSpeed;
-        } else if (vInput.w) {
-          targetSpeed = maxSpeed * (Math.abs(vInput.joyY) > 0.1 ? Math.min(1, Math.abs(vInput.joyY) * 1.15) : 1);
-        } else if (keys.s || vInput.s) {
-          targetSpeed = -maxSpeed * 0.6;
+        if (Math.abs(pendingTouchYaw) > 0.0001) {
+          const yawStep = pendingTouchYaw * (1 - Math.exp(-15 * delta));
+          dragonYaw += yawStep;
+          pendingTouchYaw -= yawStep;
         }
 
-        currentSpeed = THREE.MathUtils.damp(currentSpeed, targetSpeed, 4.2, delta);
+        // Mouse vertical pitch / touch drag pitch + virtual touch climb/dive
+        const touchVertInput = (vInput.up ? 1 : 0) - (vInput.down ? 1 : 0);
+        const effectivePitch =
+          touchVertInput !== 0
+            ? touchVertInput * 0.55
+            : hasTouchPitch
+            ? touchTargetPitch
+            : THREE.MathUtils.clamp(mouseNormY * 0.72, -0.78, 0.78);
+        dragonPitch = THREE.MathUtils.damp(dragonPitch, effectivePitch, 7.2, delta);
+        dragonRoll = THREE.MathUtils.damp(dragonRoll, -yawVelocity * 0.18, 8.5, delta);
 
-        // Forward direction along global-Y yaw (at yaw=0 dragon faces -Z)
-        forwardVector.set(
-          -Math.sin(dragonYaw),
-          0,
-          -Math.cos(dragonYaw)
-        );
+        // Forward / Backward speed (W / S / virtual stick & turbo)
+        const boostMultiplier = vInput.boost ? 1.35 : 1;
+        let targetSpeed = 0;
+        if (keys.w || vInput.w) targetSpeed = maxSpeed * boostMultiplier;
+        else if (keys.s || vInput.s) targetSpeed = -maxSpeed * 0.55;
+        currentSpeed = THREE.MathUtils.damp(currentSpeed, targetSpeed, 4.8, delta);
+
+        // 3D heading incorporating yaw & pitch (matching 25-ring arena)
+        const cosPitch = Math.cos(dragonPitch);
+        forwardVector
+          .set(
+            -Math.sin(dragonYaw) * cosPitch,
+            Math.sin(dragonPitch),
+            -Math.cos(dragonYaw) * cosPitch
+          )
+          .normalize();
 
         dragonPos.addScaledVector(forwardVector, currentSpeed * delta);
-        dragonPos.x = THREE.MathUtils.clamp(dragonPos.x, -215, 215);
-        dragonPos.z = THREE.MathUtils.clamp(dragonPos.z, -385, 85);
-
-        // Smoothly glide dragon altitude toward nearby vortex height so all Y-staggered portals remain effortlessly reachable
-        let targetFlightY = 0;
-        let closestHorizDist = 46;
-        for (let i = 0; i < activeVortices.length; i++) {
-          const vp = activeVortices[i].position;
-          const hDist = Math.hypot(dragonPos.x - vp.x, dragonPos.z - vp.z);
-          if (hDist < closestHorizDist) {
-            closestHorizDist = hDist;
-            targetFlightY = vp.y * (1 - hDist / 46);
-          }
+        if (touchVertInput !== 0) {
+          dragonPos.y += touchVertInput * 28 * delta;
         }
-        dragonPos.y = THREE.MathUtils.damp(dragonPos.y, targetFlightY, 4.0, delta);
+        dragonPos.x = THREE.MathUtils.clamp(dragonPos.x, -235, 235);
+        dragonPos.y = THREE.MathUtils.clamp(dragonPos.y, -90, 110);
+        dragonPos.z = THREE.MathUtils.clamp(dragonPos.z, -415, 100);
 
-        // Gentle floating vertical oscillation & banking roll on turns
-        const floatY = Math.sin(time * 1.8) * 0.8;
+        // Gentle floating vertical oscillation
+        const floatY = Math.sin(time * 1.8) * 0.65;
         const movingFwd = keys.w || vInput.w;
-        const movingBack = keys.s || vInput.s;
-        const targetPitch = movingFwd ? -0.065 : movingBack ? 0.05 : 0;
-        dragonPitch = THREE.MathUtils.damp(dragonPitch, targetPitch, 5.5, delta);
-        dragonRoll = THREE.MathUtils.damp(dragonRoll, -yawVelocity * 0.2, 8.0, delta);
 
-        // Apply transforms to dragon model (order = 'YXZ')
+        // Apply transforms to dragon model (order = 'YXZ', head faces +Z locally)
         dragon.group.position.set(dragonPos.x, dragonPos.y + floatY, dragonPos.z);
-        dragon.group.rotation.set(dragonPitch, dragonYaw + Math.PI, dragonRoll);
+        dragon.group.rotation.set(-dragonPitch, dragonYaw + Math.PI, dragonRoll);
 
         // Update dragon wing/spine flapping or custom GLB mixer with flight telemetry
         const speedRatio = Math.abs(currentSpeed) / maxSpeed;
-        dragon.updateAnimation(time, false, movingFwd || Math.abs(currentSpeed) > 12, delta, {
+        dragon.updateAnimation(time, false, movingFwd || vInput.boost || Math.abs(currentSpeed) > 12, delta, {
           speedRatio,
           turnRate: yawVelocity,
           isGliding: speedRatio < 0.08 && !movingFwd
         });
 
-        // Camera smoothly follows behind dragon along global-Y yaw heading
-        const cameraBehindDist = 24;
-        const cameraHeight = 13.5;
-        const behindX = Math.sin(dragonYaw) * cameraBehindDist;
-        const behindZ = Math.cos(dragonYaw) * cameraBehindDist;
-        const rightX = Math.cos(dragonYaw);
-        const rightZ = -Math.sin(dragonYaw);
-
+        // Follow camera behind dragon along 3D heading (matching 25-ring arena)
+        const camBack = 22;
         cameraTargetPos.set(
-          dragonPos.x + behindX + rightX * (mouseX * 1.5),
-          dragonPos.y + cameraHeight + mouseY * 1.2,
-          dragonPos.z + behindZ + rightZ * (mouseX * 1.5)
+          dragonPos.x - forwardVector.x * camBack,
+          dragonPos.y - forwardVector.y * camBack + 6.4,
+          dragonPos.z - forwardVector.z * camBack
         );
-
-        const camAlpha = 1 - Math.exp(-7.5 * delta);
-        camera.position.lerp(cameraTargetPos, camAlpha);
+        camera.position.lerp(cameraTargetPos, 1 - Math.exp(-8.0 * delta));
         lookTarget.set(
-          dragonPos.x + forwardVector.x * 24,
-          dragonPos.y + floatY * 0.4 + 0.4,
-          dragonPos.z + forwardVector.z * 24
+          dragonPos.x + forwardVector.x * 12,
+          dragonPos.y + forwardVector.y * 12 + 1.4,
+          dragonPos.z + forwardVector.z * 12
         );
-        camLookCurrent.lerp(lookTarget, 1 - Math.exp(-10.0 * delta));
+        camLookCurrent.lerp(lookTarget, 1 - Math.exp(-10.5 * delta));
         camera.lookAt(camLookCurrent);
 
         // Proximity-only Vortex Activation: Dragon must physically fly inside vortex collision radius
@@ -686,7 +736,12 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
       window.removeEventListener('resize', syncViewportSize);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', clearKeys);
       window.removeEventListener('mousemove', handleMouseMove);
+      renderer.domElement.removeEventListener('pointerdown', handleTouchLookDown);
+      window.removeEventListener('pointermove', handleTouchLookMove);
+      window.removeEventListener('pointerup', handleTouchLookUp);
+      window.removeEventListener('pointercancel', handleTouchLookUp);
       starField.dispose();
       spiralGalaxy.dispose();
       dragon.dispose();
@@ -782,11 +837,11 @@ export const DeepSpaceScene: React.FC<DeepSpaceSceneProps> = ({
         className="hidden sm:block fixed bottom-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-[#05080f]/88 border border-[#32527B]/50 text-[10px] font-mono-telemetry text-slate-300 shadow-md whitespace-nowrap"
         style={{ pointerEvents: 'none' }}
       >
-        W: Avanzar · S: Frenar · A/D: Girar
+        W/S: Avanzar/Atrás · A/D: Rotar · Mouse: Subir/Bajar
       </div>
 
       {/* Virtual Touch Flight Controls */}
-      <TouchFlightControls inputRef={virtualInputRef} mode="space" />
+      <TouchFlightControls inputRef={virtualInputRef} mode="nexus" />
 
       {/* Hyperdrive Warp Transition Flash Overlay */}
       {warpTransition && (

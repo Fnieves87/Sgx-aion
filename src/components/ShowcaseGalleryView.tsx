@@ -628,7 +628,9 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
     // -------------------------------------------------------------
     // 4. COSMIC DRAGON PLANETARY RIG (RADIAL GRAVITY) + ORBITAL
     // -------------------------------------------------------------
-    const dragonAltitude = 3.2;
+    const minDragonAltitude = 2.6;
+    const maxDragonAltitude = 36.0;
+    let dragonAltitude = 3.2;
     const playerRig = new THREE.Group();
     scene.add(playerRig);
 
@@ -657,9 +659,7 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
     let dragonYawVel = 0;
     let dragonSpeed = 0;
     let dragonBankRoll = 0;
-    let dragonPitchTilt = 0;
-    let camOrbitYaw = 0;
-    let camOrbitPitch = 0.28;
+    let dragonPitch = 0;
 
     if (spawnPed) {
       const toPedWorld = spawnPed.position
@@ -674,18 +674,17 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
 
     const initDummyCam = new THREE.PerspectiveCamera();
     {
-      const cosP = Math.cos(camOrbitPitch);
       const camBackLocal = new THREE.Vector3(
-        Math.sin(dragonLocalYaw) * cosP * 14.5,
-        Math.sin(camOrbitPitch) * 14.5 + 3.2,
-        Math.cos(dragonLocalYaw) * cosP * 14.5
+        Math.sin(dragonLocalYaw) * 14.5,
+        4.4,
+        Math.cos(dragonLocalYaw) * 14.5
       );
       playerRig.updateMatrixWorld(true);
       camera.position.copy(camBackLocal).applyMatrix4(playerRig.matrixWorld);
       const initLookTarget = new THREE.Vector3(
-        -Math.sin(dragonLocalYaw) * 6,
+        -Math.sin(dragonLocalYaw) * 8,
         1.2,
-        -Math.cos(dragonLocalYaw) * 6
+        -Math.cos(dragonLocalYaw) * 8
       ).applyMatrix4(playerRig.matrixWorld);
       initDummyCam.position.copy(camera.position);
       initDummyCam.up.copy(prevNormal);
@@ -780,9 +779,18 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
     setModeBridgeRef.current = switchPrimaryMode;
 
     // -------------------------------------------------------------
-    // INPUT LISTENERS (WASD Dragon Flight + Mouse Drag Orbit + Raycast + Wheel)
+    // INPUT LISTENERS (Unified W/S/A/D + Mouse Pitch Up/Down + Inspect Orbit + Raycast)
     // -------------------------------------------------------------
     const keys = { w: false, s: false, a: false, d: false, shift: false };
+    renderer.domElement.style.touchAction = 'none';
+
+    const clearKeys = () => {
+      keys.w = false;
+      keys.s = false;
+      keys.a = false;
+      keys.d = false;
+      keys.shift = false;
+    };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
@@ -816,21 +824,41 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
     };
 
     let isMouseDragging = false;
+    let activeDragPointerId: number | null = null;
     let dragDistance = 0;
     let lastMouseX = 0;
     let lastMouseY = 0;
+    let mouseNormY = 0;
+    let lastTouchTime = 0;
+    let pendingTouchYaw = 0;
+    let touchTargetPitch = 0;
+    let hasTouchPitch = false;
 
     const handlePointerDown = (e: PointerEvent) => {
       if (modalsOpenRef.current) return;
-      if (e.button !== 0) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (activeDragPointerId !== null) return;
+      activeDragPointerId = e.pointerId;
       isMouseDragging = true;
       dragDistance = 0;
       lastMouseX = e.clientX;
       lastMouseY = e.clientY;
+      if (e.pointerType !== 'mouse') {
+        lastTouchTime = performance.now();
+        mouseNormY = 0;
+      }
     };
 
     const handlePointerMove = (e: PointerEvent) => {
-      if (!isMouseDragging || activeMode === 'orbital') return;
+      if (e.pointerType === 'mouse' && activeMode === 'dragon') {
+        if (performance.now() - lastTouchTime >= 800) {
+          hasTouchPitch = false;
+          const rect = container.getBoundingClientRect();
+          mouseNormY = -(((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1);
+        }
+      }
+
+      if (!isMouseDragging || activeMode === 'orbital' || e.pointerId !== activeDragPointerId) return;
       const dx = e.clientX - lastMouseX;
       const dy = e.clientY - lastMouseY;
       dragDistance += Math.abs(dx) + Math.abs(dy);
@@ -838,8 +866,12 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
       lastMouseY = e.clientY;
 
       if (activeMode === 'dragon') {
-        camOrbitYaw -= dx * 0.0055;
-        camOrbitPitch = THREE.MathUtils.clamp(camOrbitPitch + dy * 0.0045, -0.05, 1.05);
+        if (e.pointerType !== 'mouse') {
+          lastTouchTime = performance.now();
+          pendingTouchYaw -= dx * 0.0055;
+          touchTargetPitch = THREE.MathUtils.clamp(touchTargetPitch - dy * 0.0045, -0.78, 0.78);
+          hasTouchPitch = true;
+        }
       } else if (activeMode === 'inspect') {
         inspectOrbitYawOffset -= dx * 0.006;
       }
@@ -849,9 +881,13 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
     const pointerNdc = new THREE.Vector2();
 
     const handlePointerUp = (e: PointerEvent) => {
-      if (!isMouseDragging) return;
+      if (!isMouseDragging || e.pointerId !== activeDragPointerId) return;
+      activeDragPointerId = null;
       isMouseDragging = false;
-      if (modalsOpenRef.current || dragDistance > 6) return;
+      if (e.pointerType !== 'mouse') lastTouchTime = performance.now();
+      if (e.type === 'pointercancel' || modalsOpenRef.current) return;
+      const tapThreshold = e.pointerType === 'touch' ? 12 : 6;
+      if (dragDistance > tapThreshold) return;
 
       const rect = renderer.domElement.getBoundingClientRect();
       pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -884,9 +920,11 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', clearKeys);
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('pointermove', handlePointerMove);
-    renderer.domElement.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     renderer.domElement.addEventListener('wheel', handleWheel, { passive: false });
 
     // -------------------------------------------------------------
@@ -936,46 +974,73 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
       if (activeMode === 'dragon') {
         const turnRate = 2.05;
         let targetYawVel = 0;
-        if (keys.a) targetYawVel += turnRate;
-        if (keys.d) targetYawVel -= turnRate;
-        if (Math.abs(vInput.joyX) > 0.08) targetYawVel -= vInput.joyX * turnRate;
+        if (keys.a || vInput.a) targetYawVel += turnRate;
+        if (keys.d || vInput.d) targetYawVel -= turnRate;
         dragonYawVel = THREE.MathUtils.damp(dragonYawVel, targetYawVel, 8.5, delta);
         dragonLocalYaw += dragonYawVel * delta;
 
+        if (Math.abs(pendingTouchYaw) > 0.0001) {
+          const yawStep = pendingTouchYaw * (1 - Math.exp(-15 * delta));
+          dragonLocalYaw += yawStep;
+          pendingTouchYaw -= yawStep;
+        }
+
+        const touchVertInput = (vInput.up ? 1 : 0) - (vInput.down ? 1 : 0);
+        const effectivePitch =
+          touchVertInput !== 0
+            ? touchVertInput * 0.55
+            : hasTouchPitch
+            ? touchTargetPitch
+            : THREE.MathUtils.clamp(mouseNormY * 0.72, -0.78, 0.78);
+        dragonPitch = THREE.MathUtils.damp(dragonPitch, effectivePitch, 7.2, delta);
+
         const isTurbo = keys.shift || vInput.boost;
-        const maxFlySpeed = isTurbo ? 34 : 21;
+        const maxFlySpeed = isTurbo ? 34 : 22;
         let targetSpeed = 0;
         if (keys.w || vInput.w) targetSpeed = maxFlySpeed;
         else if (keys.s || vInput.s) targetSpeed = -maxFlySpeed * 0.55;
-        dragonSpeed = THREE.MathUtils.damp(dragonSpeed, targetSpeed, 5.5, delta);
+        dragonSpeed = THREE.MathUtils.damp(dragonSpeed, targetSpeed, 4.8, delta);
 
+        const cosPitch = Math.cos(dragonPitch);
+        const sinPitch = Math.sin(dragonPitch);
         localForward.set(-Math.sin(dragonLocalYaw), 0, -Math.cos(dragonLocalYaw)).normalize();
-        if (Math.abs(dragonSpeed) > 0.05) {
-          localMove.copy(localForward).multiplyScalar(dragonSpeed * delta);
+        const tangentialSpeed = dragonSpeed * cosPitch;
+        if (Math.abs(tangentialSpeed) > 0.05) {
+          localMove.copy(localForward).multiplyScalar(tangentialSpeed * delta);
           worldMoveDir.copy(localMove).applyQuaternion(playerRig.quaternion);
           playerSurfacePos.add(worldMoveDir);
           playerSurfacePos.normalize().multiplyScalar(planetRadius);
 
-          const dragonBodyRadius = 1.6;
-          for (let i = 0; i < surfaceColliders.length; i++) {
-            const col = surfaceColliders[i];
-            const minSep = col.radius + dragonBodyRadius;
-            const diffX = playerSurfacePos.x - col.position.x;
-            const diffY = playerSurfacePos.y - col.position.y;
-            const diffZ = playerSurfacePos.z - col.position.z;
-            const distSq = diffX * diffX + diffY * diffY + diffZ * diffZ;
-            if (distSq < minSep * minSep && distSq > 1e-6) {
-              const dist = Math.sqrt(distSq);
-              const inv = minSep / dist;
-              playerSurfacePos.set(
-                col.position.x + diffX * inv,
-                col.position.y + diffY * inv,
-                col.position.z + diffZ * inv
-              );
-              playerSurfacePos.normalize().multiplyScalar(planetRadius);
+          if (dragonAltitude < 8.5) {
+            const dragonBodyRadius = 1.6;
+            for (let i = 0; i < surfaceColliders.length; i++) {
+              const col = surfaceColliders[i];
+              const minSep = col.radius + dragonBodyRadius;
+              const diffX = playerSurfacePos.x - col.position.x;
+              const diffY = playerSurfacePos.y - col.position.y;
+              const diffZ = playerSurfacePos.z - col.position.z;
+              const distSq = diffX * diffX + diffY * diffY + diffZ * diffZ;
+              if (distSq < minSep * minSep && distSq > 1e-6) {
+                const dist = Math.sqrt(distSq);
+                const inv = minSep / dist;
+                playerSurfacePos.set(
+                  col.position.x + diffX * inv,
+                  col.position.y + diffY * inv,
+                  col.position.z + diffZ * inv
+                );
+                playerSurfacePos.normalize().multiplyScalar(planetRadius);
+              }
             }
           }
         }
+
+        // Radial altitude change along dragon's 3D pitch + mobile climb/dive buttons
+        const radialStep = (dragonSpeed * sinPitch + touchVertInput * 16) * delta;
+        dragonAltitude = THREE.MathUtils.clamp(
+          dragonAltitude + radialStep,
+          minDragonAltitude,
+          maxDragonAltitude
+        );
 
         newNormal.copy(playerSurfacePos).normalize();
         deltaRot.setFromUnitVectors(prevNormal, newNormal);
@@ -984,14 +1049,9 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
         playerRig.position.copy(playerSurfacePos).addScaledVector(newNormal, dragonAltitude + hoverBob);
         prevNormal.copy(newNormal);
 
-        dragonBankRoll = THREE.MathUtils.damp(dragonBankRoll, dragonYawVel * 0.18, 8.0, delta);
-        dragonPitchTilt = THREE.MathUtils.damp(
-          dragonPitchTilt,
-          keys.w || vInput.w ? (isTurbo ? -0.1 : -0.05) : keys.s || vInput.s ? 0.06 : 0,
-          6.0,
-          delta
-        );
-        dragonMount.rotation.set(dragonPitchTilt, dragonLocalYaw, dragonBankRoll, 'YXZ');
+        dragonBankRoll = THREE.MathUtils.damp(dragonBankRoll, dragonYawVel * 0.18, 8.5, delta);
+        // dragonMount faces -Z locally (dragon.group has rotation.y = Math.PI), so +dragonPitch lifts nose up
+        dragonMount.rotation.set(dragonPitch, dragonLocalYaw, dragonBankRoll, 'YXZ');
       } else {
         newNormal.copy(prevNormal);
       }
@@ -1071,6 +1131,7 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
         activeMode === 'dragon' &&
         nearestPedestal &&
         minDist < 9.0 &&
+        dragonAltitude < 10.0 &&
         (nearestPedestal as PedestalInstance).modelData.id !== lastDismissedPedestalId &&
         now - dismissTimestamp > 1400 &&
         !modalsOpenRef.current
@@ -1080,14 +1141,17 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
 
       if (activeMode === 'dragon') {
         playerRig.updateMatrixWorld(true);
-        const totalCamYaw = dragonLocalYaw + camOrbitYaw;
-        const cosPitch = Math.cos(camOrbitPitch);
+        const cosPitch = Math.cos(dragonPitch);
+        const sinPitch = Math.sin(dragonPitch);
+        const fwdLocalX = -Math.sin(dragonLocalYaw) * cosPitch;
+        const fwdLocalY = sinPitch;
+        const fwdLocalZ = -Math.cos(dragonLocalYaw) * cosPitch;
         const chaseDist = 14.5;
 
         targetCamPos.set(
-          Math.sin(totalCamYaw) * cosPitch * chaseDist,
-          Math.sin(camOrbitPitch) * chaseDist + 3.2,
-          Math.cos(totalCamYaw) * cosPitch * chaseDist
+          -fwdLocalX * chaseDist,
+          -fwdLocalY * chaseDist + 4.4,
+          -fwdLocalZ * chaseDist
         ).applyMatrix4(playerRig.matrixWorld);
 
         if (targetCamPos.length() < planetRadius + 2.2) {
@@ -1095,9 +1159,9 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
         }
 
         camLookTarget.set(
-          -Math.sin(dragonLocalYaw) * 6,
-          1.2,
-          -Math.cos(dragonLocalYaw) * 6
+          fwdLocalX * 8,
+          fwdLocalY * 8 + 1.2,
+          fwdLocalZ * 8
         ).applyMatrix4(playerRig.matrixWorld);
 
         dummyLookCam.position.copy(targetCamPos);
@@ -1218,9 +1282,11 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
       timer.dispose();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', clearKeys);
       window.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
-      renderer.domElement.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
       renderer.domElement.removeEventListener('wheel', handleWheel);
 
       orbitControls.dispose();
@@ -1338,7 +1404,7 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
           className="hidden sm:block fixed bottom-3 left-3 z-20 px-2.5 py-1 rounded-lg bg-[#05080f]/88 border border-[#32527B]/50 text-[10px] font-mono-telemetry text-slate-300 shadow-md whitespace-nowrap"
           style={{ pointerEvents: 'none' }}
         >
-          W/S: Volar · A/D: Girar · Shift: Turbo · Arrastrar: 360°
+          W/S: Avanzar/Atrás · A/D: Rotar · Mouse: Subir/Bajar · [C]: Orbital
         </div>
       )}
 
@@ -1359,7 +1425,7 @@ export const ShowcaseGalleryView: React.FC<ShowcaseGalleryViewProps> = ({
 
       {/* Virtual Touch Planetary Flight Controls */}
       {cameraMode === 'dragon' && !isAuthModalOpen && (
-        <TouchFlightControls inputRef={virtualInputRef} mode="planet" />
+        <TouchFlightControls inputRef={virtualInputRef} mode="nexus" />
       )}
 
       {/* COMPACT INSPECTION OVERLAY: Model Name Only + Compact Exit Button (Center 100% Clear) */}

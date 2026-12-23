@@ -708,6 +708,11 @@ export const GalaxyNexusView: React.FC<GalaxyNexusViewProps> = ({
 
     renderer.domElement.style.touchAction = 'none';
     let activeDragPointerId: number | null = null;
+    let mouseNormY = 0;
+    let lastTouchTime = 0;
+    let pendingTouchYaw = 0;
+    let touchTargetPitch = -0.12;
+    let hasTouchPitch = false;
 
     const onPointerDown = (e: PointerEvent) => {
       if (activeDragPointerId !== null) return;
@@ -717,10 +722,24 @@ export const GalaxyNexusView: React.FC<GalaxyNexusViewProps> = ({
       downY = e.clientY;
       prevMouseX = e.clientX;
       prevMouseY = e.clientY;
-      renderer.domElement.style.cursor = 'grabbing';
+      if (e.pointerType !== 'mouse') {
+        lastTouchTime = performance.now();
+        mouseNormY = 0;
+      }
+      if (navModeRef.current === 'ORBIT') {
+        renderer.domElement.style.cursor = 'grabbing';
+      }
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && navModeRef.current === 'DRAGON_FLIGHT') {
+        if (performance.now() - lastTouchTime >= 800) {
+          hasTouchPitch = false;
+          const rect = container.getBoundingClientRect();
+          mouseNormY = -(((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1);
+        }
+      }
+
       if (isDragging) {
         if (e.pointerId !== activeDragPointerId) return;
         const deltaX = e.clientX - prevMouseX;
@@ -729,8 +748,12 @@ export const GalaxyNexusView: React.FC<GalaxyNexusViewProps> = ({
         prevMouseY = e.clientY;
 
         if (navModeRef.current === 'DRAGON_FLIGHT') {
-          dragonYaw -= deltaX * 0.005;
-          dragonPitch = THREE.MathUtils.clamp(dragonPitch - deltaY * 0.0045, -1.15, 1.15);
+          if (e.pointerType !== 'mouse') {
+            lastTouchTime = performance.now();
+            pendingTouchYaw -= deltaX * 0.0055;
+            touchTargetPitch = THREE.MathUtils.clamp(touchTargetPitch - deltaY * 0.0045, -0.78, 0.78);
+            hasTouchPitch = true;
+          }
         } else {
           sphericalTheta -= deltaX * 0.006;
           sphericalPhi = Math.max(0.12, Math.min(Math.PI / 2 - 0.05, sphericalPhi + deltaY * 0.006));
@@ -748,7 +771,7 @@ export const GalaxyNexusView: React.FC<GalaxyNexusViewProps> = ({
       pointerVec.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointerVec.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       const isOver = updateHoverTitleFromRay(pointerVec);
-      renderer.domElement.style.cursor = isOver ? 'pointer' : 'grab';
+      renderer.domElement.style.cursor = isOver ? 'pointer' : navModeRef.current === 'ORBIT' ? 'grab' : 'default';
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -810,16 +833,32 @@ export const GalaxyNexusView: React.FC<GalaxyNexusViewProps> = ({
         const turnInput =
           (flightKeys.a || vInput.a ? 1 : 0) -
           (flightKeys.d || vInput.d ? 1 : 0);
-        const targetYawVel = turnInput * 2.1;
+        const targetYawVel = turnInput * 2.05;
         dragonYawVel = THREE.MathUtils.damp(dragonYawVel, targetYawVel, 8.5, delta);
         dragonYaw += dragonYawVel * delta;
 
+        if (Math.abs(pendingTouchYaw) > 0.0001) {
+          const yawStep = pendingTouchYaw * (1 - Math.exp(-15 * delta));
+          dragonYaw += yawStep;
+          pendingTouchYaw -= yawStep;
+        }
+
+        const vertInput =
+          (flightKeys.space || vInput.up ? 1 : 0) - (flightKeys.q || vInput.down ? 1 : 0);
+        const effectivePitch =
+          vertInput !== 0
+            ? vertInput * 0.55
+            : hasTouchPitch
+            ? touchTargetPitch
+            : THREE.MathUtils.clamp(mouseNormY * 0.72, -0.78, 0.78);
+        dragonPitch = THREE.MathUtils.damp(dragonPitch, effectivePitch, 7.2, delta);
+
         const isTurbo = flightKeys.shift || vInput.boost;
-        const maxFlightSpeed = isTurbo ? 50 : 32;
+        const maxFlightSpeed = isTurbo ? 48 : 36;
         let targetSpeed = 0;
         if (flightKeys.w || vInput.w) targetSpeed = maxFlightSpeed;
-        else if (flightKeys.s || vInput.s) targetSpeed = -18;
-        dragonSpeed = THREE.MathUtils.damp(dragonSpeed, targetSpeed, 5.5, delta);
+        else if (flightKeys.s || vInput.s) targetSpeed = -maxFlightSpeed * 0.55;
+        dragonSpeed = THREE.MathUtils.damp(dragonSpeed, targetSpeed, 4.8, delta);
 
         const cosPitch = Math.cos(dragonPitch);
         dragonForward
@@ -832,8 +871,6 @@ export const GalaxyNexusView: React.FC<GalaxyNexusViewProps> = ({
 
         dragonPos.addScaledVector(dragonForward, dragonSpeed * delta);
 
-        const vertInput =
-          (flightKeys.space || vInput.up ? 1 : 0) - (flightKeys.q || vInput.down ? 1 : 0);
         if (vertInput !== 0) {
           dragonPos.y += vertInput * 24 * delta;
         }
@@ -842,25 +879,32 @@ export const GalaxyNexusView: React.FC<GalaxyNexusViewProps> = ({
           dragonPos.setLength(210);
         }
 
-        const targetRoll = -dragonYawVel * 0.24;
+        const targetRoll = -dragonYawVel * 0.18;
         dragonRoll = THREE.MathUtils.damp(dragonRoll, targetRoll, 8.5, delta);
 
         dragon.group.position.copy(dragonPos);
         dragon.group.rotation.set(-dragonPitch, dragonYaw + Math.PI, dragonRoll);
 
-        const speedRatio = Math.abs(dragonSpeed) / 32;
+        const speedRatio = Math.abs(dragonSpeed) / 36;
         dragon.updateAnimation(time, false, (flightKeys.w || vInput.w) && isTurbo, delta, {
           speedRatio,
           turnRate: dragonYawVel,
           isGliding: speedRatio < 0.08 && !flightKeys.w && !vInput.w
         });
 
-        dragonCamTarget.copy(dragonPos).addScaledVector(dragonForward, -16);
-        dragonCamTarget.y += 4.8;
+        dragonCamTarget.set(
+          dragonPos.x - dragonForward.x * 18,
+          dragonPos.y - dragonForward.y * 18 + 5.2,
+          dragonPos.z - dragonForward.z * 18
+        );
         camera.position.lerp(dragonCamTarget, 1 - Math.exp(-8.0 * delta));
 
-        dragonLookTarget.copy(dragonPos).addScaledVector(dragonForward, 18);
-        dragonCamCurrentLook.lerp(dragonLookTarget, 1 - Math.exp(-10.0 * delta));
+        dragonLookTarget.set(
+          dragonPos.x + dragonForward.x * 8,
+          dragonPos.y + dragonForward.y * 8 + 1.2,
+          dragonPos.z + dragonForward.z * 8
+        );
+        dragonCamCurrentLook.lerp(dragonLookTarget, 1 - Math.exp(-10.5 * delta));
         camera.lookAt(dragonCamCurrentLook);
       } else {
         camera.position.x = sphericalRadius * Math.sin(sphericalPhi) * Math.sin(sphericalTheta);
@@ -997,7 +1041,7 @@ export const GalaxyNexusView: React.FC<GalaxyNexusViewProps> = ({
             className="hidden sm:block fixed bottom-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-[#05080F]/88 border border-[#32527B]/50 text-[10px] font-mono-telemetry text-slate-300 shadow-md whitespace-nowrap"
             style={{ pointerEvents: 'none' }}
           >
-            W/S: Volar · A/D: Girar · Space/Q: Subir/Bajar · Clic: Vórtice
+            W/S: Avanzar/Atrás · A/D: Rotar · Mouse: Subir/Bajar · Clic: Vórtice
           </div>
         )}
 

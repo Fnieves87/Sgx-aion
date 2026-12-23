@@ -197,11 +197,10 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
       });
     });
 
-    // Flight Physics & Controls (WASD + Mouse / Touch Drag Look)
+    // Flight Physics & Controls (Unified: W/S Forward/Back, A/D Turn Left/Right, Mouse Pitch Up/Down)
     const keys = { w: false, s: false, a: false, d: false };
     renderer.domElement.style.touchAction = 'none';
 
-    let mouseNormX = 0;
     let mouseNormY = 0;
     let lookPointerId: number | null = null;
     let prevTouchX = 0;
@@ -210,6 +209,13 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
     let pendingTouchYaw = 0;
     let touchTargetPitch = 0;
     let hasTouchPitch = false;
+
+    const clearKeys = () => {
+      keys.w = false;
+      keys.s = false;
+      keys.a = false;
+      keys.d = false;
+    };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
@@ -232,7 +238,6 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
       if (performance.now() - lastTouchTime < 800) return;
       hasTouchPitch = false;
       const rect = container.getBoundingClientRect();
-      mouseNormX = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
       mouseNormY = -(((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1);
     };
 
@@ -241,7 +246,6 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
       lookPointerId = e.pointerId;
       prevTouchX = e.clientX;
       prevTouchY = e.clientY;
-      mouseNormX = 0;
       mouseNormY = 0;
       lastTouchTime = performance.now();
     };
@@ -267,6 +271,7 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', clearKeys);
     window.addEventListener('mousemove', handleMouseMove);
     renderer.domElement.addEventListener('pointerdown', handleTouchLookDown);
     window.addEventListener('pointermove', handleTouchLookMove);
@@ -303,11 +308,10 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
 
       const vInput = virtualInputRef.current;
 
-      // Turn A/D + D-Pad + smooth touch drag yaw + subtle mouse horizontal steering complement
+      // Turn A/D + D-Pad + touch drag yaw
       let targetYawVel = 0;
       if (keys.a || vInput.a) targetYawVel += turnSpeed;
       if (keys.d || vInput.d) targetYawVel -= turnSpeed;
-      targetYawVel -= mouseNormX * 0.45;
       yawVel = THREE.MathUtils.damp(yawVel, targetYawVel, 8.5, delta);
       dragonYaw += yawVel * delta;
 
@@ -344,13 +348,11 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
       ).normalize();
 
       dragonPos.addScaledVector(forwardVec, currentSpeed * delta);
-      // Direct gentle mouse vertical lift or explicit touch Up/Down climb
-      const climbDelta = (mouseNormY * 6.5 + touchVertInput * 24) * delta;
-      dragonPos.y = THREE.MathUtils.clamp(
-        dragonPos.y + climbDelta,
-        -65,
-        65
-      );
+      // Explicit touch Up/Down climb buttons on mobile
+      if (touchVertInput !== 0) {
+        dragonPos.y += touchVertInput * 24 * delta;
+      }
+      dragonPos.y = THREE.MathUtils.clamp(dragonPos.y, -65, 65);
       if (dragonPos.length() > 210) {
         dragonPos.setLength(210);
       }
@@ -410,6 +412,7 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
       timer.dispose();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', clearKeys);
       window.removeEventListener('mousemove', handleMouseMove);
       renderer.domElement.removeEventListener('pointerdown', handleTouchLookDown);
       window.removeEventListener('pointermove', handleTouchLookMove);
@@ -500,7 +503,7 @@ export const YellowVortexMinigame: React.FC<YellowVortexMinigameProps> = ({
         className="hidden lg:block fixed bottom-3 right-3 z-10 px-2.5 py-1 rounded-lg bg-[#05080f]/88 border border-[#FDCC0D]/40 text-[10px] font-mono-telemetry text-slate-300 shadow-md whitespace-nowrap"
         style={{ pointerEvents: 'none' }}
       >
-        W/S: Volar · A/D: Girar · Mouse: Dirección
+        W/S: Avanzar/Atrás · A/D: Rotar · Mouse: Subir/Bajar
       </div>
 
       {/* Virtual Touch Flight Controls */}

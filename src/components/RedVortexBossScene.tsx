@@ -263,7 +263,6 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
     const forwardVec = new THREE.Vector3(0, 0, -1);
     const shootDirScratch = new THREE.Vector3();
     const spawnOffsetScratch = new THREE.Vector3();
-    const laserSpawnDelta = new THREE.Vector3(0, 0.6, -2.5);
     const camTargetPos = new THREE.Vector3();
     const lookTarget = new THREE.Vector3();
     const camLookCurrent = new THREE.Vector3(0, 5, -19);
@@ -273,24 +272,32 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
     let dragonRoll = 0;
     let dragonPitch = 0;
     let currentSpeed = 0;
-    const maxSpeed = 30;
-    const turnSpeed = 2.0;
+    const maxSpeed = 34;
+    const turnSpeed = 2.05;
 
-    const fireDragonLaser = () => {
+    const fireDragonLaser = (aimFromCenter = false) => {
       if (outcomeRef.current !== 'FIGHTING') return;
       const now = performance.now();
       if (now - lastFireTime < 140) return;
       lastFireTime = now;
 
-      // Compute ray from camera through mouse cursor onto boss depth plane
-      raycaster.setFromCamera(mouseNdc, camera);
-      const hitPlane = raycaster.ray.intersectPlane(aimPlane, aimWorldPoint);
-      if (!hitPlane) {
-        aimWorldPoint.copy(bossPos);
+      // Compute ray from camera through mouse/tap cursor onto boss depth plane (or straight ahead if touch fire button)
+      if (aimFromCenter) {
+        aimWorldPoint.copy(dragonPos).addScaledVector(forwardVec, 82);
+        if (bossPos.distanceTo(aimWorldPoint) < 28) {
+          aimWorldPoint.copy(bossPos);
+        }
+      } else {
+        raycaster.setFromCamera(mouseNdc, camera);
+        const hitPlane = raycaster.ray.intersectPlane(aimPlane, aimWorldPoint);
+        if (!hitPlane || aimWorldPoint.distanceTo(camera.position) > 260) {
+          raycaster.ray.at(85, aimWorldPoint);
+        }
       }
 
       const mesh = new THREE.Mesh(dragonLaserGeo, dragonLaserMat);
-      spawnOffsetScratch.copy(dragonPos).add(laserSpawnDelta);
+      spawnOffsetScratch.copy(dragonPos).addScaledVector(forwardVec, 2.5);
+      spawnOffsetScratch.y += 0.6;
       mesh.position.copy(spawnOffsetScratch);
 
       shootDirScratch.copy(aimWorldPoint).sub(spawnOffsetScratch).normalize();
@@ -307,10 +314,9 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
       soundEngine.playDragonLaserSound();
     };
 
-    fireLaserRef.current = fireDragonLaser;
+    fireLaserRef.current = () => fireDragonLaser(true);
 
     renderer.domElement.style.touchAction = 'none';
-    const camLookDirScratch = new THREE.Vector3();
 
     let activeTouchId: number | null = null;
     let touchDownX = 0;
@@ -321,10 +327,16 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
     let touchDownTime = 0;
     let lastTouchTime = 0;
     let lastFireStamp = 0;
-    let targetLookYawOffset = 0;
-    let targetLookPitchOffset = 0;
-    let lookYawOffset = 0;
-    let lookPitchOffset = 0;
+    let pendingTouchYaw = 0;
+    let touchTargetPitch = 0;
+    let hasTouchPitch = false;
+
+    const clearKeys = () => {
+      keys.w = false;
+      keys.s = false;
+      keys.a = false;
+      keys.d = false;
+    };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement)?.tagName)) return;
@@ -346,6 +358,7 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
     const handlePointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'mouse') {
         if (performance.now() - lastTouchTime < 800) return;
+        hasTouchPitch = false;
         const rect = container.getBoundingClientRect();
         mouseNdc.x = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
         mouseNdc.y = -(((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1);
@@ -361,8 +374,9 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
       touchTotalMove += Math.hypot(dx, dy);
 
       if (touchTotalMove > 6) {
-        targetLookYawOffset = THREE.MathUtils.clamp(targetLookYawOffset - dx * 0.0045, -0.95, 0.95);
-        targetLookPitchOffset = THREE.MathUtils.clamp(targetLookPitchOffset - dy * 0.0035, -0.42, 0.52);
+        pendingTouchYaw -= dx * 0.0055;
+        touchTargetPitch = THREE.MathUtils.clamp(touchTargetPitch - dy * 0.0045, -0.78, 0.78);
+        hasTouchPitch = true;
       }
     };
 
@@ -372,7 +386,7 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
         const rect = container.getBoundingClientRect();
         mouseNdc.x = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
         mouseNdc.y = -(((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1);
-        fireDragonLaser();
+        fireDragonLaser(false);
         return;
       }
 
@@ -404,13 +418,14 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
           const rect = container.getBoundingClientRect();
           mouseNdc.x = ((e.clientX - rect.left) / Math.max(rect.width, 1)) * 2 - 1;
           mouseNdc.y = -(((e.clientY - rect.top) / Math.max(rect.height, 1)) * 2 - 1);
-          fireDragonLaser();
+          fireDragonLaser(false);
         }
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
+    window.addEventListener('blur', clearKeys);
     window.addEventListener('pointermove', handlePointerMove);
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('pointerup', handlePointerUp);
@@ -482,7 +497,7 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
 
       const vInput = virtualInputRef.current;
 
-      // Dragon Movement (WASD + virtual touch controls) with exponential damping
+      // Unified Dragon Movement (W/S Forward/Back, A/D Turn Left/Right, Mouse Pitch Up/Down)
       if (outcomeRef.current === 'FIGHTING') {
         let targetYawVel = 0;
         if (keys.a || vInput.a) targetYawVel += turnSpeed;
@@ -490,34 +505,42 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
         yawVel = THREE.MathUtils.damp(yawVel, targetYawVel, 8.5, delta);
         dragonYaw += yawVel * delta;
 
-        let targetSpeed = 0;
-        if (keys.w || vInput.w) targetSpeed = maxSpeed;
-        else if (keys.s || vInput.s) targetSpeed = -maxSpeed * 0.7;
-        currentSpeed = THREE.MathUtils.damp(currentSpeed, targetSpeed, 5.2, delta);
+        if (Math.abs(pendingTouchYaw) > 0.0001) {
+          const yawStep = pendingTouchYaw * (1 - Math.exp(-15 * delta));
+          dragonYaw += yawStep;
+          pendingTouchYaw -= yawStep;
+        }
 
-        forwardVec.set(-Math.sin(dragonYaw), 0, -Math.cos(dragonYaw));
-        dragonPos.addScaledVector(forwardVec, currentSpeed * delta);
-
-        // Mouse Y gives gentle altitude dodging agility with organic pitch tilt
-        const targetAlt = THREE.MathUtils.clamp(4 + mouseNdc.y * 16, -12, 24);
-        const prevAlt = dragonPos.y;
-        dragonPos.y = THREE.MathUtils.damp(dragonPos.y, targetAlt, 4.5, delta);
-        const vertVel = (dragonPos.y - prevAlt) / Math.max(delta, 0.001);
-        dragonPitch = THREE.MathUtils.damp(
-          dragonPitch,
-          THREE.MathUtils.clamp(vertVel * 0.016, -0.32, 0.32),
-          7.5,
-          delta
-        );
+        const effectivePitch = hasTouchPitch
+          ? touchTargetPitch
+          : THREE.MathUtils.clamp(mouseNdc.y * 0.72, -0.78, 0.78);
+        dragonPitch = THREE.MathUtils.damp(dragonPitch, effectivePitch, 7.2, delta);
         dragonRoll = THREE.MathUtils.damp(dragonRoll, -yawVel * 0.18, 8.5, delta);
 
+        let targetSpeed = 0;
+        if (keys.w || vInput.w) targetSpeed = maxSpeed;
+        else if (keys.s || vInput.s) targetSpeed = -maxSpeed * 0.6;
+        currentSpeed = THREE.MathUtils.damp(currentSpeed, targetSpeed, 4.8, delta);
+
+        const cosPitch = Math.cos(dragonPitch);
+        forwardVec
+          .set(
+            -Math.sin(dragonYaw) * cosPitch,
+            Math.sin(dragonPitch),
+            -Math.cos(dragonYaw) * cosPitch
+          )
+          .normalize();
+        dragonPos.addScaledVector(forwardVec, currentSpeed * delta);
+
         // Arena bounds so dragon stays in combat range around boss
-        dragonPos.x = THREE.MathUtils.clamp(dragonPos.x, -54, 54);
-        dragonPos.z = THREE.MathUtils.clamp(dragonPos.z, -16, 62);
+        dragonPos.x = THREE.MathUtils.clamp(dragonPos.x, -62, 62);
+        dragonPos.y = THREE.MathUtils.clamp(dragonPos.y, -24, 38);
+        dragonPos.z = THREE.MathUtils.clamp(dragonPos.z, -20, 68);
       }
 
       dragon.group.position.copy(dragonPos);
-      dragon.group.rotation.set(dragonPitch, dragonYaw + Math.PI, dragonRoll);
+      // Dragon model's head faces +Z locally -> add Math.PI yaw and invert pitch sign
+      dragon.group.rotation.set(-dragonPitch, dragonYaw + Math.PI, dragonRoll);
 
       const speedRatio = Math.abs(currentSpeed) / maxSpeed;
       dragon.updateAnimation(time, false, keys.w || vInput.w, delta, {
@@ -526,32 +549,20 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
         isGliding: speedRatio < 0.08 && !keys.w && !vInput.w
       });
 
-      // Update Camera smoothly behind dragon looking toward Boss arena (plus damped touch drag look)
-      lookYawOffset = THREE.MathUtils.damp(lookYawOffset, targetLookYawOffset, 10.0, delta);
-      lookPitchOffset = THREE.MathUtils.damp(lookPitchOffset, targetLookPitchOffset, 10.0, delta);
-
+      // Follow camera behind dragon along 3D heading (matching 25-ring arena)
+      const camBack = 18;
       camTargetPos.set(
-        dragonPos.x - forwardVec.x * 16,
-        dragonPos.y + 6.2,
-        dragonPos.z - forwardVec.z * 16
+        dragonPos.x - forwardVec.x * camBack,
+        dragonPos.y - forwardVec.y * camBack + 5.2,
+        dragonPos.z - forwardVec.z * camBack
       );
       camera.position.lerp(camTargetPos, 1 - Math.exp(-8.0 * delta));
       lookTarget.set(
-        THREE.MathUtils.lerp(dragonPos.x, bossPos.x, 0.55),
-        THREE.MathUtils.lerp(dragonPos.y, bossPos.y, 0.55),
-        bossPos.z + 10
+        dragonPos.x + forwardVec.x * 16,
+        dragonPos.y + forwardVec.y * 16 + 1.2,
+        dragonPos.z + forwardVec.z * 16
       );
-      if (Math.abs(lookYawOffset) > 0.0005 || Math.abs(lookPitchOffset) > 0.0005) {
-        camLookDirScratch.copy(lookTarget).sub(camTargetPos);
-        const lookLen = camLookDirScratch.length() || 1;
-        const cosY = Math.cos(lookYawOffset);
-        const sinY = Math.sin(lookYawOffset);
-        const rx = camLookDirScratch.x * cosY + camLookDirScratch.z * sinY;
-        const rz = -camLookDirScratch.x * sinY + camLookDirScratch.z * cosY;
-        const ry = camLookDirScratch.y + Math.sin(lookPitchOffset) * lookLen * 0.65;
-        lookTarget.set(camTargetPos.x + rx, camTargetPos.y + ry, camTargetPos.z + rz);
-      }
-      camLookCurrent.lerp(lookTarget, 1 - Math.exp(-10.0 * delta));
+      camLookCurrent.lerp(lookTarget, 1 - Math.exp(-10.5 * delta));
       camera.lookAt(camLookCurrent);
 
       // Boss Idle Hover & Menacing Eye Pulse
@@ -773,6 +784,7 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
       timer.dispose();
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
+      window.removeEventListener('blur', clearKeys);
       window.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointerup', handlePointerUp);
@@ -904,7 +916,7 @@ export const RedVortexBossScene: React.FC<RedVortexBossSceneProps> = ({
         className="hidden lg:block fixed bottom-3 left-3 z-10 px-2.5 py-1 rounded-lg bg-[#05080f]/88 border border-red-900/60 text-[10px] font-mono-telemetry text-slate-300 shadow-md whitespace-nowrap"
         style={{ pointerEvents: 'none' }}
       >
-        W/S: Avanzar · A/D: Girar · Mouse: Apuntar · Clic: Láser
+        W/S: Avanzar/Atrás · A/D: Rotar · Mouse: Subir/Bajar · Clic: Láser
       </div>
 
       {/* Virtual Touch Combat Controls */}
